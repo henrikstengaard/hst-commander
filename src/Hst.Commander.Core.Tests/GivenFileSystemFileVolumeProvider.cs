@@ -79,6 +79,57 @@ public class GivenFileSystemFileVolumeProvider : IDisposable
         Assert.Equal("Disk", await reader.ReadToEndAsync());
     }
 
+    [Theory]
+    [InlineData("FAT")]
+    [InlineData("NTFS")]
+    [InlineData("exFAT")]
+    public async Task When_EntriesWithCharactersAboveU007FAreCopiedBetweenImages_Then_TheyKeepTheirNames(
+        string fileSystem)
+    {
+        // arrange: U+007F-U+009F are control characters for char.IsControl but allowed by the file systems
+        const string fileName = "file\u0085\u009f\u007f.txt";
+        const string directoryName = "dir\u0090";
+        await using var sourceStream = await CreateImage(fileSystem);
+        await using var destinationStream = await CreateImage(fileSystem);
+        using var source = (DiscFileSystemVolume)await _provider.CreateVolume(sourceStream);
+        using var destination = (DiscFileSystemVolume)await _provider.CreateVolume(destinationStream);
+        await source.CreateContainer(directoryName);
+        await source.ChangeDirectory([directoryName]);
+        await using (var writeStream = await source.OpenWrite(fileName))
+        {
+            await writeStream.WriteAsync("Disk"u8.ToArray());
+        }
+
+        await source.ChangeDirectory([Paths.Root]);
+        var entries = await source.ListEntries().Where(entry => entry.Name == directoryName).ToListAsync();
+
+        // act
+        await VolumeCopy.CopyToAsync(source, entries, destination);
+
+        // assert
+        await destination.ChangeDirectory([directoryName]);
+        await using var readStream = await destination.OpenRead(fileName);
+        using var reader = new StreamReader(readStream, Encoding.ASCII);
+        Assert.Equal("Disk", await reader.ReadToEndAsync());
+    }
+
+    [Theory]
+    [InlineData("file\u0001.txt", "U+0001")]
+    [InlineData("file?.txt", "U+003F")]
+    public async Task When_FileWithInvalidCharacterIsWritten_Then_ErrorNamesTheCharacter(string name,
+        string character)
+    {
+        // arrange
+        await using var stream = DiskTestData.CreateFatImage();
+        using var volume = (DiscFileSystemVolume)await _provider.CreateVolume(stream);
+
+        // act
+        var exception = await Assert.ThrowsAsync<IOException>(() => volume.OpenWrite(name));
+
+        // assert
+        Assert.Contains(character, exception.Message);
+    }
+
     [Fact]
     public async Task When_ExtWithoutPartitionTableIsOpened_Then_FilesAreListedAndItIsReadOnly()
     {

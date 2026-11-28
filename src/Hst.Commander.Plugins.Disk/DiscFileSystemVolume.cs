@@ -316,11 +316,13 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
 
     /// <summary>
     /// Finds an entry in a directory, case-insensitive like FAT, exFAT and NTFS (preferring the exact name) or
-    /// case-sensitive like ext2/3/4, with the name as stored. Null when not found or the name is invalid.
+    /// case-sensitive like ext2/3/4, with the name as stored. Null when not found or the name can't be in a path (a
+    /// separator, "." or ".."); other characters are allowed, as names written by other tools may have them (e.g.
+    /// DiscUtils allows a long FAT name starting with '*' or '?').
     /// </summary>
     private FoundEntry? FindEntry(IReadOnlyList<string> directoryPathComponents, string name)
     {
-        if (name.Length == 0 || name.IndexOfAny(InvalidNameCharacters) >= 0 || name is "." or "..")
+        if (name.Length == 0 || name.IndexOfAny(['\\', '/']) >= 0 || name is "." or "..")
         {
             return null;
         }
@@ -342,15 +344,31 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
 
     private static string GetPath(IEnumerable<string> pathComponents) => string.Join(Separator, pathComponents);
 
+    /// <summary>
+    /// Checks a new name: FAT, exFAT, NTFS and DiscUtils don't allow the invalid characters and characters below
+    /// U+0020, while other characters (e.g. U+007F-U+009F, which <see cref="char.IsControl(char)" /> counts as control
+    /// characters) are allowed. The message names the invalid character, as it may not be visible.
+    /// </summary>
     private static void ValidateName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(InvalidNameCharacters) >= 0 ||
-            name.Any(char.IsControl))
+        if (name.Length == 0 || name is "." or "..")
+        {
+            throw new IOException($"Invalid name '{name}'");
+        }
+
+        var index = name.AsSpan().IndexOfAny(InvalidNameCharacters);
+        if (index < 0)
+        {
+            index = name.AsSpan().IndexOfAnyInRange('\0', (char)0x1F);
+        }
+
+        if (index >= 0)
         {
             throw new IOException(
-                $"Invalid name '{name}', names can't contain {string.Join(' ', InvalidNameCharacters)}");
+                $"Invalid name '{name}' (character U+{(int)name[index]:X4}), names can't contain " +
+                $"{string.Join(' ', InvalidNameCharacters)} or control characters");
         }
     }
 
