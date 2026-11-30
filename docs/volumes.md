@@ -10,7 +10,7 @@ Core volumes (`Hst.Commander.Core.Volumes`):
 
 | Class | Notes |
 |---|---|
-| `LocalVolume` | The real file system; the root lists the drives. Created by `LocalVolumeProvider`. `SetAttributes` changes `LocalVolume.ChangeableAttributes` (read-only, hidden, system, archive on Windows; only read-only, i.e. write permissions, elsewhere) |
+| `LocalVolume` | The real file system; the root lists the drives. Created by `LocalVolumeProvider`. `SetAttributes` changes `LocalVolume.ChangeableAttributes` (read-only, hidden, system, archive on Windows; only read-only, i.e. write permissions, elsewhere). New names (writing, making directories, renaming) are checked against `Path.GetInvalidFileNameChars` by `ValidateName`, naming the invalid character |
 | `Iso9660Volume` | ISO 9660 images via DiscUtils, created by `Iso9660FileVolumeProvider` |
 | `NestedVolume` | Holds a stack of volumes; opening an image pushes one, going up from its root pops it. `CurrentPathComponents` spans all of them |
 | `EntryVolumeProvider` | Presents a child volume as if it starts at the path of the entry that opened it |
