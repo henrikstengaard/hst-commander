@@ -85,6 +85,7 @@ public class GivenNavigationContextCreatingDirectory
     [InlineData("..")]
     [InlineData("a/b")]
     [InlineData("a\\b")]
+    [InlineData("a\u0001b")]
     public async Task When_CreateDirectoryWithInvalidName_Then_IOExceptionIsThrown(string name)
     {
         // arrange
@@ -93,6 +94,59 @@ public class GivenNavigationContextCreatingDirectory
 
         // act & assert
         await Assert.ThrowsAsync<IOException>(() => navigationContext.CreateDirectoryAsync(name));
+    }
+
+    [Theory]
+    [InlineData("a*b?")]
+    [InlineData("a:b")]
+    [InlineData("a<b>|\"")]
+    [InlineData("dir\u0085")]
+    [InlineData(" dir ")]
+    public async Task When_CreateDirectoryWithNameTheVolumeAllows_Then_ItIsCreatedWhateverTheHostAllows(string name)
+    {
+        // arrange: the volume checks the characters it can't store, not the rules of the host OS
+        using var navigationContext = new NavigationContext(string.Empty);
+        await navigationContext.ChangeVolumeProviderAsync(volumeProvider);
+
+        // act
+        await navigationContext.CreateDirectoryAsync(name);
+
+        // assert
+        Assert.Contains(await navigationContext.ListEntriesAsync(), entry => entry.Name == name);
+    }
+
+    [Theory]
+    [InlineData("a*b")]
+    [InlineData("a:b")]
+    public async Task When_CreateDirectoryInLocalDirectory_Then_NameIsCheckedByTheHostRules(string name)
+    {
+        // arrange
+        var rootPath = CreateTempDirectory();
+        try
+        {
+            using var navigationContext = new NavigationContext(rootPath);
+            await navigationContext.ListEntriesAsync();
+
+            // act
+            var exception = await Record.ExceptionAsync(() => navigationContext.CreateDirectoryAsync(name));
+
+            // assert: Windows doesn't allow them (':' would be an alternate data stream), other systems do
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.IsType<IOException>(exception);
+                Assert.Contains($"U+{(int)name[1]:X4}", exception.Message);
+                Assert.Empty(Directory.GetFileSystemEntries(rootPath));
+            }
+            else
+            {
+                Assert.Null(exception);
+                Assert.True(Directory.Exists(Path.Combine(rootPath, name)));
+            }
+        }
+        finally
+        {
+            Directory.Delete(rootPath, true);
+        }
     }
 
     private static string CreateTempDirectory()

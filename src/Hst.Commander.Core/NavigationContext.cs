@@ -2822,6 +2822,8 @@ public sealed class NavigationContext : IDisposable
 
         if (!IsInImage && LocalPath is { } localPath)
         {
+            // written without the local volume, so its name is checked here
+            LocalVolume.ValidateName(name);
             await CreateLocalVolumeAsync(creator, Path.Combine(localPath, name), values, cancellationToken);
         }
         else
@@ -2972,7 +2974,7 @@ public sealed class NavigationContext : IDisposable
 
         var handlesUaeMetadata = UaeMetadata != UaeMetadataFormat.None &&
                                  !await _nestedVolume.SupportsAmigaMetadata(cancellationToken);
-        newName = ValidateName(newName, "Name", !handlesUaeMetadata);
+        newName = ValidateName(newName, "Name");
         if (newName.Equals(entry.Name, StringComparison.Ordinal))
         {
             return;
@@ -3147,20 +3149,24 @@ public sealed class NavigationContext : IDisposable
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     /// <summary>
-    ///     Trims an entry name entered by the user and checks it's valid: an empty name, "." and "..", and names with
-    ///     path separators, control characters or (with <paramref name="checkFileNameCharacters" />) invalid file name
-    ///     characters throw <see cref="IOException" />.
+    ///     Trims spaces, tabs and line breaks from an entry name entered by the user and checks the rules every volume
+    ///     shares: an empty name, "." and "..",
+    ///     and names with path separators or characters below U+0020 throw <see cref="IOException" />. Each volume
+    ///     checks the other characters its file system can't store (e.g. '*' on FAT, ':' on Amiga), not the rules of the
+    ///     host OS, so e.g. "a*b" can be used in an Amiga image or a zip archive on Windows.
     /// </summary>
-    private static string ValidateName(string name, string description, bool checkFileNameCharacters = true)
+    private static string ValidateName(string name, string description)
     {
-        name = name.Trim();
+        // only spaces, tabs and line breaks are trimmed: Trim() would also remove characters names can have, e.g.
+        // U+0085 and U+00A0
+        name = name.Trim(' ', '\t', '\r', '\n');
         if (name.Length == 0)
         {
             throw new IOException($"{description} is empty");
         }
 
-        if (name is "." or ".." || name.IndexOfAny(['/', '\\']) >= 0 || name.Any(char.IsControl) ||
-            (checkFileNameCharacters && name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+        if (name is "." or ".." || name.IndexOfAny(['/', '\\']) >= 0 ||
+            name.AsSpan().IndexOfAnyInRange('\0', (char)0x1F) >= 0)
         {
             throw new IOException($"Invalid {description.ToLowerInvariant()} '{name}'");
         }

@@ -10,7 +10,7 @@ Core volumes (`Hst.Commander.Core.Volumes`):
 
 | Class | Notes |
 |---|---|
-| `LocalVolume` | The real file system; the root lists the drives. Created by `LocalVolumeProvider`. `SetAttributes` changes `LocalVolume.ChangeableAttributes` (read-only, hidden, system, archive on Windows; only read-only, i.e. write permissions, elsewhere) |
+| `LocalVolume` | The real file system; the root lists the drives. Created by `LocalVolumeProvider`. `SetAttributes` changes `LocalVolume.ChangeableAttributes` (read-only, hidden, system, archive on Windows; only read-only, i.e. write permissions, elsewhere). New names (writing, making directories, renaming) are checked against `Path.GetInvalidFileNameChars` by `ValidateName`, naming the invalid character |
 | `Iso9660Volume` | ISO 9660 images via DiscUtils, created by `Iso9660FileVolumeProvider` |
 | `NestedVolume` | Holds a stack of volumes; opening an image pushes one, going up from its root pops it. `CurrentPathComponents` spans all of them |
 | `EntryVolumeProvider` | Presents a child volume as if it starts at the path of the entry that opened it |
@@ -28,7 +28,7 @@ Plugin volumes:
 | `RdbVolume` (Amiga) | Hard disk images with a rigid disk block (raw, fixed or dynamic vhd). See below |
 | `VolumeListVolume`, `PartitionTableVolume` (Disk) | MBR and GPT disk images (raw, VHD, VHDX, VDI or DMG). See below |
 | `HybridDiskVolume` (Disk) | A disk with both an MBR and another volume on the whole disk (e.g. a rigid disk block in blocks 1-15): the root lists both partition tables, e.g. `hybrid.img\rdb\1` |
-| `DiscFileSystemVolume` (Disk) | FAT (long names), exFAT, NTFS, ext2/3/4, XFS, Btrfs, HFS+, SquashFS and UDF via DiscUtils, writable when the file system is (only FAT, exFAT and NTFS: DiscUtils only reads the others); names are case-insensitive, except on ext2/3/4, XFS, Btrfs, HFSX and SquashFS; dates are UTC; attributes can be changed; free/total space shown in the path panel (`GetSpace`) |
+| `DiscFileSystemVolume` (Disk) | FAT (long names), exFAT, NTFS, ext2/3/4, XFS, Btrfs, HFS+, SquashFS and UDF via DiscUtils, writable when the file system is (only FAT, exFAT and NTFS: DiscUtils only reads the others); names are case-insensitive, except on ext2/3/4, XFS, Btrfs, HFSX and SquashFS; new names can't contain `\ / : * ? " < > |` or characters below U+0020 like FAT, exFAT, NTFS and DiscUtils (U+007F-U+009F are allowed; the error names the character, as it may be invisible), while existing entries are found by any name without a separator, as other tools may write others; dates are UTC; attributes can be changed; free/total space shown in the path panel (`GetSpace`) |
 | `PhysicalDiskVolume` (PhysicalDisk) | The physical disks of the computer, listed as items opened like images. See below |
 | `RemoteVolume` (Ftp) | FTP, FTPS and SFTP servers: the root is the server's root directory, writable as the user's rights allow. See below |
 | `SmbVolume` (Smb, external plugin) | Windows file shares and other SMB 2/3 servers: the root lists the shares of a server, writable as the user's rights allow. See below |

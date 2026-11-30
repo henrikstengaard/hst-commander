@@ -125,9 +125,12 @@ public class LocalVolume(string path) : IVolume
         Task.FromResult<Stream>(new FileStream(GetItemPath(name), FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite, BufferSize, true));
 
-    public Task<Stream> OpenWrite(string name, CancellationToken cancellationToken = default) =>
-        Task.FromResult<Stream>(new FileStream(GetItemPath(name), FileMode.Create, FileAccess.Write, FileShare.None,
-            BufferSize, true));
+    public Task<Stream> OpenWrite(string name, CancellationToken cancellationToken = default)
+    {
+        ValidateName(name);
+        return Task.FromResult<Stream>(new FileStream(GetItemPath(name), FileMode.Create, FileAccess.Write,
+            FileShare.None, BufferSize, true));
+    }
 
     /// <summary>Full path of an item, the id of a writable image of a local file; null in the drive list.</summary>
     public string? GetWritableImageId(string name) =>
@@ -151,6 +154,7 @@ public class LocalVolume(string path) : IVolume
             throw new NotSupportedException("Creating a directory is not supported in the drive list");
         }
 
+        ValidateName(name);
         Directory.CreateDirectory(GetItemPath(name));
         return Task.CompletedTask;
     }
@@ -172,6 +176,7 @@ public class LocalVolume(string path) : IVolume
 
     public Task Rename(string name, string newName, CancellationToken cancellationToken = default)
     {
+        ValidateName(newName);
         var path = GetItemPath(name);
         var newPath = GetItemPath(newName);
         var caseOnly = path.Equals(newPath, StringComparison.OrdinalIgnoreCase) &&
@@ -236,6 +241,34 @@ public class LocalVolume(string path) : IVolume
     }
 
     private const int BufferSize = 81920;
+
+    /// <summary>
+    /// Checks a new name of a local entry by the rules of the host OS (<see cref="Path.GetInvalidFileNameChars" />:
+    /// e.g. <c>\ / : * ? " &lt; &gt; |</c> and characters below U+0020 on Windows, where ':' would otherwise write an
+    /// alternate data stream; '/' and the zero character elsewhere), throwing <see cref="IOException" /> naming the
+    /// invalid character, as it may not be visible.
+    /// </summary>
+    public static void ValidateName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        if (name.Length == 0 || name is "." or "..")
+        {
+            throw new IOException($"Invalid name '{name}'");
+        }
+
+        var invalidCharacters = Path.GetInvalidFileNameChars();
+        var index = name.IndexOfAny(invalidCharacters);
+        if (index >= 0)
+        {
+            var printableCharacters = string.Join(' ', invalidCharacters.Where(character => character >= ' '));
+            var controlCharacters = invalidCharacters.Any(character => character is > '\0' and < ' ')
+                ? "control characters"
+                : "the zero character";
+            throw new IOException($"Invalid name '{name}' (character U+{(int)name[index]:X4}), names can't " +
+                                  $"contain {printableCharacters} or {controlCharacters} here");
+        }
+    }
 
     /// <summary>
     /// Path of an entry in the current directory. Entries can't be read or written in the drive list.
