@@ -42,7 +42,7 @@ Amiga names can contain characters other file systems can't (e.g. `*`, `?`, `#`)
 - `UaeMetadataWriter` writes through `IVolume` only: metafiles right away, `_UAEFSDB.___` files after all items (also when the copy fails or is cancelled).
 - `UaeMetadataReader` reads `_UAEFSDB.___`, on Windows also the version 2 nodes WinUAE writes as NTFS alternate data streams of local entries, plus valid `.uaem` metafiles. Invalid or unreadable metadata files are copied as normal files.
 - `UaeMetadataUpdater` keeps metadata up to date in volumes that don't store Amiga metadata:
-  - **Renaming:** the entered name is the new Amiga name. Only `/`, `\` and control characters are invalid (also `:` when the name needs metadata). An entry with metadata gets a normal name for the new Amiga name, keeping its bits and comment (alternate data streams are replaced by the format of the setting); an entry without metadata is renamed as usual unless the name can't be stored (e.g. `a*b` on Windows), then it gets a normal name and metadata. The normal name is selected.
+  - **Renaming:** the entered name is the new Amiga name. Only `/`, `\` and characters below U+0020 are invalid (also `:` when the name needs metadata). An entry with metadata gets a normal name for the new Amiga name, keeping its bits and comment (alternate data streams are replaced by the format of the setting); an entry without metadata is renamed as usual unless the name can't be stored (e.g. `a*b` on Windows), then it gets a normal name and metadata. The normal name is selected.
   - **Deleting:** metadata of deleted entries is removed, also when deleting fails or is cancelled.
   - **Moving:** metadata of moved entries is removed from the source, so moved directories can be deleted. On the same local drive, nodes and metafiles move to the destination; entries that need it go through `VolumeMove.MoveToAsync`.
   - **Properties:** changing the protection bits of an entry with UAE metadata rewrites its node or metafile; an entry without it gets it, as when adding a comment.
@@ -81,7 +81,7 @@ Ctrl+C, Ctrl+X and Ctrl+V (Alt+V in the TUI too, as Windows Terminal and the cla
 
 ## Making Directories
 
-`CreateDirectoryAsync(name)` creates the directory on the pane's own volume. The name is trimmed; empty, `.`, `..`, names with separators or invalid file name characters and existing names (case-insensitive on Windows) throw `IOException`.
+`CreateDirectoryAsync(name)` creates the directory on the pane's own volume. Spaces, tabs and line breaks are trimmed from the name (not other whitespace like U+0085 or U+00A0, which names can have); empty, `.`, `..`, names with separators or characters below U+0020 and existing names (case-insensitive on Windows) throw `IOException`. Other characters are checked by the volume by its file system's rules, not the host OS's: e.g. `a*b` can be made in an Amiga image or a zip archive on Windows, while a FAT image rejects it on every system. Local directories use the host OS's rules (`LocalVolume.ValidateName`, also for F9 files written to a local directory), so on Windows `:` doesn't write an alternate data stream. The volumes' errors name the invalid character, as it may be invisible.
 
 ## Creating Volumes
 

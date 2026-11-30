@@ -117,6 +117,31 @@ public class GivenNavigationContextWithAmigaImages : IDisposable
     }
 
     [Fact]
+    public async Task When_NamesWithCharactersTheHostDoesNotAllowAreUsedInAdf_Then_TheAmigaRulesApply()
+    {
+        // arrange
+        var adfPath = Path.Combine(_rootPath, "disk.adf");
+        await AmigaTestData.CreateAdf(adfPath);
+
+        using (var adfContext = new NavigationContext(_rootPath))
+        {
+            await OpenAsync(adfContext, "disk.adf");
+
+            // act: Amiga names can contain characters Windows doesn't allow, but not ':'
+            await adfContext.CreateDirectoryAsync("a*b?");
+            var entries = await adfContext.ListEntriesAsync();
+            await adfContext.RenameAsync(entries.First(entry => entry.Name == "a*b?"), "c<d>|\"");
+            var invalidName = await Record.ExceptionAsync(() => adfContext.CreateDirectoryAsync("e:f"));
+
+            // assert
+            Assert.IsType<IOException>(invalidName);
+            Assert.Equal([Paths.Parent, "c<d>|\""], await ListNamesAsync(adfContext));
+        }
+
+        Assert.Equal(["c<d>|\""], await AmigaTestData.ListAdfNames(adfPath));
+    }
+
+    [Fact]
     public async Task When_ViewingFileLargerThanABlockInAdf_Then_ItIsReadAndStreamsReadIntoBufferOffsetsAndSeek()
     {
         // arrange: a file of many blocks, as the Amiga file system reads a block at a time

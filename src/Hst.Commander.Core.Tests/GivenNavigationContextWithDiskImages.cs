@@ -123,6 +123,32 @@ public class GivenNavigationContextWithDiskImages : IDisposable
         Assert.Equal([Paths.Parent, "dir", "hello.txt"], names);
     }
 
+    [Theory]
+    [InlineData("a*b")]
+    [InlineData("a:b")]
+    [InlineData("a?b")]
+    public async Task When_DirectoryWithCharacterFatDoesNotAllowIsCreated_Then_IOExceptionIsThrownOnEverySystem(
+        string name)
+    {
+        // arrange
+        await using (var disk = DiskTestData.CreateMbrDisk())
+        {
+            await DiskTestData.WriteToFile(disk, Path.Combine(_rootPath, "disk.img"));
+        }
+
+        using var navigationContext = new NavigationContext(_rootPath);
+        await OpenAsync(navigationContext, "disk.img");
+        await OpenAsync(navigationContext, "mbr");
+        await OpenAsync(navigationContext, "1");
+
+        // act
+        var exception = await Record.ExceptionAsync(() => navigationContext.CreateDirectoryAsync(name));
+
+        // assert: FAT's rules apply, not the host's (which allows them on Linux and macOS)
+        Assert.IsType<IOException>(exception);
+        Assert.DoesNotContain(await navigationContext.ListEntriesAsync(), entry => entry.Name == name);
+    }
+
     [Fact]
     public async Task When_AttributesOfFatEntryAreChanged_Then_TheyAreWritten()
     {
