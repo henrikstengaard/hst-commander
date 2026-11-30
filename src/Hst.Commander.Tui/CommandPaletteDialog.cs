@@ -26,10 +26,10 @@ public sealed class CommandPaletteDialog : TuiDialog
         ArgumentNullException.ThrowIfNull(palette);
         _commands = commands;
         Title = "Commands";
-        var width = Math.Max(Math.Min(MaximumWidth, Application.Screen.Width - 2), 30);
-        var height = Math.Max(Math.Min(MaximumHeight, Application.Screen.Height - 2), 8);
+        var width = Math.Max(Math.Min(MaximumWidth, TuiApp.App.Screen.Width - 2), 30);
+        var height = Math.Max(Math.Min(MaximumHeight, TuiApp.App.Screen.Height - 2), 8);
         X = Pos.Center();
-        Y = Math.Max(0, (Application.Screen.Height - height) / 3);
+        Y = Math.Max(0, (TuiApp.App.Screen.Height - height) / 3);
         Width = width;
         Height = height;
         SetScheme(palette.DialogColorScheme);
@@ -136,7 +136,7 @@ public sealed class CommandPaletteDialog : TuiDialog
         else if (key.KeyCode == KeyCode.Esc)
         {
             key.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         }
     }
 
@@ -169,6 +169,6 @@ public sealed class CommandPaletteDialog : TuiDialog
         }
 
         Result = command.Action;
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
     }
 }

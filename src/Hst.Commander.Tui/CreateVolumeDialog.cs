@@ -74,7 +74,7 @@ public sealed class CreateVolumeDialog : TuiDialog
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(_searchField, _listView);
@@ -146,6 +146,6 @@ public sealed class CreateVolumeDialog : TuiDialog
         }
 
         Result = _shown[index];
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
     }
 }

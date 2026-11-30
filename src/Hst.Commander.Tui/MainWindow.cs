@@ -37,7 +37,7 @@ public sealed class MainWindow : Window
     {
         var theme = Themes.Find(settings.Theme);
         _theme = theme;
-        TuiColors.Apply(settings.ColorMode, Application.Driver?.GetOutput());
+        TuiColors.Apply(settings.ColorMode, TuiApp.Current?.Driver?.GetOutput());
         BorderStyle = LineStyle.None;
         X = 0;
         Y = 0;
@@ -141,15 +141,6 @@ public sealed class MainWindow : Window
         }
 
         ApplyTheme(theme);
-        // Application.Init reloads Terminal.Gui's configuration, resetting its color schemes, and runs again after a
-        // program has run in the terminal
-        Application.InitializedChanged += (_, args) =>
-        {
-            if (args.Value)
-            {
-                ApplyMessageBoxColors();
-            }
-        };
         ApplyVolumeProviderKeys(settings.EffectiveVolumeProviderKeys);
         ApplyEnterFileAction(settings.EnterFileAction);
         _leftPane.NavigationContext.DetectVolumeFiles = settings.DetectVolumeFiles;
@@ -161,7 +152,7 @@ public sealed class MainWindow : Window
         ConfigurePaneKeys(_rightPane, _leftPane);
         // also when run again after a program has run in the terminal. The panes are listed once the window runs:
         // UiThread.Attach installs the main loop's synchronization context, so awaiting a listing that isn't done at
-        // once (e.g. the physical disks) before Application.Run would wait for a main loop that isn't running yet
+        // once (e.g. the physical disks) before TuiApp.App.Run would wait for a main loop that isn't running yet
         // cut files pasted in another application (e.g. Explorer) are moved by it, so the panes are listed again;
         // checked on the main loop, also after the window runs again when a program has run in the terminal (skipped
         // while it runs)
@@ -263,7 +254,7 @@ public sealed class MainWindow : Window
 
     private void ShowUnexpectedError(UnexpectedErrorDialog dialog)
     {
-        if (_showingUnexpectedError || !Application.Initialized)
+        if (_showingUnexpectedError || !TuiApp.IsRunning)
         {
             dialog.Dispose();
             return;
@@ -272,7 +263,7 @@ public sealed class MainWindow : Window
         _showingUnexpectedError = true;
         try
         {
-            Application.Run(dialog);
+            TuiApp.App.Run(dialog);
         }
         catch (Exception exception)
         {
@@ -297,10 +288,10 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Quits the application (F10, Ctrl+Q, File > Quit), after confirming when the window is closing.</summary>
-    private void Quit() => Application.RequestStop(this);
+    private void Quit() => TuiApp.App.RequestStop(this);
 
     /// <summary>
-    ///     Confirms quitting when the window is stopped by F10, Ctrl+Q, File > Quit or Esc (<see cref="Application.QuitKey" />);
+    ///     Confirms quitting when the window is stopped by F10, Ctrl+Q, File > Quit or Esc;
     ///     stopping it for a terminal action isn't quitting. Esc in the confirm dialog answers no.
     /// </summary>
     private bool ConfirmClosing() => _pendingTerminalAction != null || _restarting ||
@@ -310,7 +301,7 @@ public sealed class MainWindow : Window
     private void RequestTerminalAction(TerminalAction action)
     {
         _pendingTerminalAction = action;
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
     }
 
     /// <summary>
@@ -351,7 +342,7 @@ public sealed class MainWindow : Window
         await InitializePaneAsync(pane);
 
         // the window was drawn before the pane was listed and isn't drawn again by itself
-        Application.LayoutAndDraw(true);
+        TuiApp.App.LayoutAndDraw(true);
     }
 
     /// <summary>True when the window was stopped to restart Hst Commander as administrator.</summary>
@@ -433,6 +424,9 @@ public sealed class MainWindow : Window
 
     public void ApplyTerminalColors()
     {
+        // starting the application reloads Terminal.Gui's configuration, resetting its color schemes, and it's started
+        // again after a program has run in the terminal
+        ApplyMessageBoxColors();
         ApplyAppearance(_theme, TuiColors.RequestedMode);
         if (TuiColors.Notice is { } notice && notice != _shownColorNotice)
         {
@@ -443,8 +437,8 @@ public sealed class MainWindow : Window
 
     private void ApplyAppearance(ThemeChoice theme, TuiColorMode colorMode)
     {
-        TuiColors.Apply(colorMode, Application.Driver?.GetOutput());
-        Application.Driver?.ClearContents();
+        TuiColors.Apply(colorMode, TuiApp.Current?.Driver?.GetOutput());
+        TuiApp.Current?.Driver?.ClearContents();
         ApplyTheme(theme);
     }
 
@@ -522,7 +516,7 @@ public sealed class MainWindow : Window
     private async Task RefreshAndDrawPaneAsync(Pane pane)
     {
         await RunNavigationAsync(pane, () => Task.CompletedTask);
-        Application.LayoutAndDraw(true);
+        TuiApp.App.LayoutAndDraw(true);
     }
 
     /// <summary>Sets the largest file both panes copy to a temporary file to open it.</summary>
@@ -719,7 +713,7 @@ public sealed class MainWindow : Window
             _ => command
         }).ToList();
         var dialog = new CommandPaletteDialog(commands, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var action = dialog.Result;
         dialog.Dispose();
         if (action != null)
@@ -732,7 +726,7 @@ public sealed class MainWindow : Window
     private void ShowAbout()
     {
         var dialog = new AboutDialog(_palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         dialog.Dispose();
     }
 
@@ -743,7 +737,7 @@ public sealed class MainWindow : Window
         var originalMode = TuiColors.RequestedMode;
         var dialog = new SettingsDialog(settings with { Theme = originalTheme.Id, ColorMode = originalMode },
             ApplyAppearance, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var result = dialog.Result;
         var changedButtons = dialog.ChangedButtons;
         dialog.Dispose();
@@ -1417,7 +1411,7 @@ public sealed class MainWindow : Window
         var context = pane.NavigationContext;
         var dialog = new BookmarkDialog("Add bookmark", context.CurrentPath, context.GetDefaultBookmarkDescription(),
             _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var description = dialog.Result;
         dialog.Dispose();
         pane.TableView.SetFocus();
@@ -1502,7 +1496,7 @@ public sealed class MainWindow : Window
         using (session)
         {
             var dialog = new ViewerDialog(entry.Name, session, _palette);
-            Application.Run(dialog);
+            TuiApp.App.Run(dialog);
             dialog.Dispose();
         }
 
@@ -1569,7 +1563,7 @@ public sealed class MainWindow : Window
         using (session)
         {
             var dialog = new EditorDialog(session, _palette);
-            Application.Run(dialog);
+            TuiApp.App.Run(dialog);
             dialog.Dispose();
         }
 
@@ -1643,7 +1637,7 @@ public sealed class MainWindow : Window
                 CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }
 
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var checkedFlags = dialog.CheckedFlags;
         var tabTexts = dialog.TabTexts;
         dialog.Dispose();
@@ -1687,7 +1681,7 @@ public sealed class MainWindow : Window
     {
         var dialog = new SelectGroupDialog(SelectGroupOptions.Default with { Filter = _selectGroupFilter }, _palette,
             select ? "Select group" : "Unselect group");
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var options = dialog.Result;
         dialog.Dispose();
 
@@ -1747,7 +1741,7 @@ public sealed class MainWindow : Window
     private async Task ShowLocationAsync(Pane pane)
     {
         var dialog = new LocationDialog(pane == _leftPane ? "Left location" : "Right location", pane.NavigationContext.CurrentPath, () => ChooseVolumeProvider(pane), _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var result = dialog.Result;
         dialog.Dispose();
 
@@ -1775,7 +1769,7 @@ public sealed class MainWindow : Window
         var context = pane.NavigationContext;
         var dialog = new SearchDialog(_searchOptions with { StartPath = context.CurrentPath }, _searchSort,
             context.SearchAsync, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var result = dialog.Result;
         _searchOptions = dialog.Options;
         _searchSort = dialog.Sort;
@@ -1876,7 +1870,7 @@ public sealed class MainWindow : Window
         if (volumeProvider is IConnectionVolumeProvider connectionVolumeProvider)
         {
             var connectionDialog = new ConnectionDialog(connectionVolumeProvider, _palette);
-            Application.Run(connectionDialog);
+            TuiApp.App.Run(connectionDialog);
             location = connectionDialog.Result?.Location;
             credentials = connectionDialog.Result?.Credentials;
             connectionDialog.Dispose();
@@ -1885,7 +1879,7 @@ public sealed class MainWindow : Window
         {
             var dialog = new VolumeLocationDialog(volumeProvider, VolumeConnector.GetLastLocation(volumeProvider),
                 _palette);
-            Application.Run(dialog);
+            TuiApp.App.Run(dialog);
             location = dialog.Result;
             dialog.Dispose();
         }
@@ -1912,7 +1906,7 @@ public sealed class MainWindow : Window
     private Task<VolumeCredentials?> AskCredentials(CredentialsRequest request)
     {
         var dialog = new CredentialsDialog(request, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var credentials = dialog.Result;
         dialog.Dispose();
         return Task.FromResult(credentials);
@@ -1970,7 +1964,7 @@ public sealed class MainWindow : Window
         }
 
         _restarting = true;
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
         return true;
     }
 
@@ -1982,7 +1976,7 @@ public sealed class MainWindow : Window
     {
         var dialog = new VolumeProviderDialog(pane == _leftPane ? "Left" : "Right", VolumeProviders.All,
             BookmarkStore.Default, pane.View.Frame, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var volumeProvider = dialog.Result;
         dialog.Dispose();
         return volumeProvider;
@@ -2013,7 +2007,7 @@ public sealed class MainWindow : Window
         var cancellationToken = progressDialog.CancellationToken;
         var deleteTask = Task.Run(() => pane.NavigationContext.DeleteAsync(entries, progress, cancellationToken));
         _ = deleteTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
-        Application.Run(progressDialog);
+        TuiApp.App.Run(progressDialog);
         progressDialog.Dispose();
 
         try
@@ -2048,7 +2042,7 @@ public sealed class MainWindow : Window
         }
 
         var dialog = new MakeDirectoryDialog(_palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var name = dialog.Result;
         dialog.Dispose();
 
@@ -2079,7 +2073,7 @@ public sealed class MainWindow : Window
         }
 
         var dialog = new CreateVolumeDialog(creators, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var creator = dialog.Result;
         dialog.Dispose();
 
@@ -2087,7 +2081,7 @@ public sealed class MainWindow : Window
         while (creator != null)
         {
             var fieldsDialog = new CreateVolumeFieldsDialog(creator, input, _palette);
-            Application.Run(fieldsDialog);
+            TuiApp.App.Run(fieldsDialog);
             input = fieldsDialog.Result;
             fieldsDialog.Dispose();
             if (input == null)
@@ -2133,7 +2127,7 @@ public sealed class MainWindow : Window
 
         var copyDialog = new CopyDialog(NavigationContext.GetCopyDescription(entries),
             otherPane.NavigationContext.CurrentPath, _palette);
-        Application.Run(copyDialog);
+        TuiApp.App.Run(copyDialog);
         var request = copyDialog.Result;
         copyDialog.Dispose();
         if (request == null)
@@ -2148,7 +2142,7 @@ public sealed class MainWindow : Window
         var copyTask = Task.Run(() => pane.NavigationContext.CopyAsync(entries, otherPane.NavigationContext,
             request.Destination, request.Filter, progress, ConfirmOverwriteAsync, cancellationToken));
         _ = copyTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
-        Application.Run(progressDialog);
+        TuiApp.App.Run(progressDialog);
         progressDialog.Dispose();
 
         try
@@ -2191,7 +2185,7 @@ public sealed class MainWindow : Window
 
         var moveDialog = new CopyDialog(NavigationContext.GetMoveDescription(entries),
             otherPane.NavigationContext.CurrentPath, _palette, "Move");
-        Application.Run(moveDialog);
+        TuiApp.App.Run(moveDialog);
         var request = moveDialog.Result;
         moveDialog.Dispose();
         pane.TableView.SetFocus();
@@ -2226,7 +2220,7 @@ public sealed class MainWindow : Window
         var moveTask = Task.Run(() => pane.NavigationContext.MoveAsync(entries, otherPane.NavigationContext,
             request.Destination, request.Filter, progress, ConfirmOverwriteAsync, cancellationToken));
         _ = moveTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
-        Application.Run(progressDialog);
+        TuiApp.App.Run(progressDialog);
         progressDialog.Dispose();
 
         try
@@ -2305,12 +2299,12 @@ public sealed class MainWindow : Window
         items.Add(CreateMenuItem("Pr_operties...", "Ctrl+P", () => _ = ShowPropertiesAsync(pane), hasEntries));
         if (_entryMenu != null)
         {
-            Application.Popovers?.DeRegister(_entryMenu);
+            TuiApp.App.Popovers?.DeRegister(_entryMenu);
             _entryMenu.Dispose();
         }
 
         _entryMenu = new PopoverMenu(items);
-        Application.Popovers?.Register(_entryMenu);
+        TuiApp.App.Popovers?.Register(_entryMenu);
         _entryMenu.MakeVisible(screenPosition);
     }
 
@@ -2363,7 +2357,7 @@ public sealed class MainWindow : Window
         }
 
         var dialog = new MakeDirectoryDialog(_palette, "Rename", $"Rename '{entry.Name}' to:", entry.Name);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var newName = dialog.Result;
         dialog.Dispose();
 
@@ -2449,7 +2443,7 @@ public sealed class MainWindow : Window
             var pasteTask = Task.Run(() => source.PasteAsync(pane.NavigationContext, progress,
                 ConfirmOverwriteAsync, cancellationToken));
             _ = pasteTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
-            Application.Run(progressDialog);
+            TuiApp.App.Run(progressDialog);
             progressDialog.Dispose();
 
             try

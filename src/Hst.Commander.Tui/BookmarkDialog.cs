@@ -37,13 +37,13 @@ public sealed class BookmarkDialog : TuiDialog
             }
 
             Result = text;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(locationLabel, locationValue, descriptionLabel, _descriptionField);

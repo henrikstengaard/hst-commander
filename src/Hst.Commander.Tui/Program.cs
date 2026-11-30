@@ -9,10 +9,10 @@ AppDomain.CurrentDomain.UnhandledException += (_, _) =>
 {
     try
     {
-        if (Application.Initialized)
+        if (TuiApp.Current != null)
         {
             TerminalScreen.BeforeShutdown();
-            Application.Shutdown();
+            TuiApp.Stop();
             TerminalScreen.LeaveTui();
         }
     }
@@ -56,7 +56,7 @@ try
     while (true)
     {
         TerminalScreen.EnterTui();
-        Application.Init();
+        TuiApp.Start();
         // actions posted from other threads and await continuations run on the main loop
         UiThread.Attach();
         // function key sequences Terminal.Gui doesn't know, e.g. Shift+F10 in Terminal.app
@@ -65,14 +65,14 @@ try
         TuiTrueColors.Apply();
         mainWindow.ApplyTerminalColors();
         // an exception escaping the main loop is logged and shown, and the loop resumes
-        Application.Run(mainWindow, exception =>
+        TuiApp.App.Run(mainWindow, exception =>
         {
             ErrorLog.Unhandled(exception, "main loop");
             UiThread.Post(() => mainWindow.ShowUnexpectedError(exception));
             return true;
         });
         TerminalScreen.BeforeShutdown();
-        Application.Shutdown();
+        TuiApp.Stop();
         TerminalScreen.LeaveTui();
 
         // like Midnight Commander, the TUI is shut down while a program opened in a pane runs in the terminal or
@@ -131,10 +131,10 @@ catch (Exception exception)
 finally
 {
     mainWindow.DisposeNavigationContexts();
-    if (Application.Initialized)
+    if (TuiApp.Current != null)
     {
         TerminalScreen.BeforeShutdown();
-        Application.Shutdown();
+        TuiApp.Stop();
         TerminalScreen.LeaveTui();
     }
 }

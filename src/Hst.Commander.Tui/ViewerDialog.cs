@@ -181,7 +181,7 @@ public sealed class ViewerDialog : TuiDialog
             }
             else
             {
-                _message = Clipboard.TrySetClipboardData(text)
+                _message = TuiApp.App.Clipboard?.TrySetClipboardData(text) == true
                     ? $"Copied {text.Length:N0} characters"
                     : "Copying to the clipboard isn't supported by this terminal";
             }
@@ -194,7 +194,7 @@ public sealed class ViewerDialog : TuiDialog
         UpdateStatus();
     }
 
-    private void CloseViewer() => Application.RequestStop(this);
+    private void CloseViewer() => TuiApp.App.RequestStop(this);
 
     private void ToggleHex()
     {
@@ -219,7 +219,7 @@ public sealed class ViewerDialog : TuiDialog
         }
 
         var dialog = new ViewerSearchDialog(_session.LastSearch, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var options = dialog.Result;
         dialog.Dispose();
         _view.SetFocus();

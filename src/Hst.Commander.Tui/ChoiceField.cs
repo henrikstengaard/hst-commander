@@ -140,7 +140,7 @@ public sealed class ChoiceField : View
         void Choose(int index)
         {
             chosen = index;
-            Application.RequestStop(popup);
+            TuiApp.App.RequestStop(popup);
         }
 
         listView.Accepting += (_, e) =>
@@ -175,7 +175,7 @@ public sealed class ChoiceField : View
         popup.Add(listView);
         popup.Initialized += (_, _) => listView.SetFocus();
 
-        Application.Run(popup);
+        TuiApp.App.Run(popup);
         popup.Dispose();
         if (chosen >= 0)
         {

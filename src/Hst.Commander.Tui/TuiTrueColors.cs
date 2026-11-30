@@ -35,7 +35,7 @@ public static class TuiTrueColors
 
     /// <summary>
     ///     Sets the RGB values of the 16 colors. Called before any palette is created, and after each
-    ///     <c>Application.Init</c> in case a Terminal.Gui configuration file sets other values: with 16 colors the
+    ///     <see cref="TuiApp.Start" /> in case a Terminal.Gui configuration file sets other values: with 16 colors the
     ///     nearest color is looked up in the same table, so it must match the attributes.
     /// </summary>
     public static void Apply() => Color.Colors16 = new Dictionary<ColorName16, string>(Colors);

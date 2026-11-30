@@ -27,7 +27,7 @@ public sealed class AboutDialog : TuiDialog
         SetScheme(palette.DialogColorScheme);
 
         // the texts are wrapped to the dialog's width, so the labels are as high as their lines
-        var width = Math.Max(Math.Min(MaximumWidth, Application.Screen.Width - 2), 30);
+        var width = Math.Max(Math.Min(MaximumWidth, TuiApp.App.Screen.Width - 2), 30);
         // less the borders, the margins of the labels, the padding and the shadow of the dialog
         var textWidth = width - 6;
         var y = 1;
@@ -48,7 +48,7 @@ public sealed class AboutDialog : TuiDialog
         y = AddWrappedText(Licenses.Summary, y + 1, textWidth);
         // the list scrolls, so it's lower on small screens (e.g. 80x24 with plugin notices) for the dialog to fit
         var listHeight = Math.Max(Math.Min(Math.Min(_notices.Count, MaximumListHeight),
-            Application.Screen.Height - (y + 1 + 5)), 2);
+            TuiApp.App.Screen.Height - (y + 1 + 5)), 2);
         _listView = new ListView { X = 1, Y = y + 1, Width = Dim.Fill(1), Height = listHeight };
         _listView.SetSource(new ObservableCollection<string>(_notices.Select(notice => notice.Title)));
         // Enter and double-clicking run the list's accept command, which would else accept the dialog's default
@@ -72,7 +72,7 @@ public sealed class AboutDialog : TuiDialog
         okButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         AddButton(viewButton);
@@ -138,7 +138,7 @@ public sealed class AboutDialog : TuiDialog
         }
 
         var dialog = new LicenseDialog(_notices[index], _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         dialog.Dispose();
         _listView.SetFocus();
     }
@@ -168,7 +168,7 @@ public sealed class LicenseDialog : TuiDialog
         closeButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(textView);

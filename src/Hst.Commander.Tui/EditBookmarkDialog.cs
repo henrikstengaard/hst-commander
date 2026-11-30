@@ -114,13 +114,13 @@ public sealed class EditBookmarkDialog : TuiDialog
             }
 
             Result = changes;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         AddButton(okButton);

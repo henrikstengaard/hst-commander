@@ -84,13 +84,13 @@ public sealed class ConnectionDialog : TuiDialog
                 return;
             }
 
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(protocolLabel, _protocolRadioGroup, hostLabel, _hostField, portLabel, _portField, _defaultPortLabel,

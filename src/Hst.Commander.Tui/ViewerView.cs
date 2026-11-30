@@ -60,7 +60,7 @@ public sealed class ViewerView : View
             {
                 // the mouse is grabbed while selecting, so dragging outside the view scrolls
                 _selecting = true;
-                Application.Mouse.GrabMouse(this);
+                TuiApp.App.Mouse.GrabMouse(this);
                 if (flags.HasFlag(MouseFlags.Shift) && _session.Selection != null)
                 {
                     _session.ExtendSelection(row, column, Rows);
@@ -78,9 +78,9 @@ public sealed class ViewerView : View
         if (flags.HasFlag(MouseFlags.LeftButtonReleased) && _selecting)
         {
             _selecting = false;
-            if (Application.Mouse.IsGrabbed(this))
+            if (TuiApp.App.Mouse.IsGrabbed(this))
             {
-                Application.Mouse.UngrabMouse();
+                TuiApp.App.Mouse.UngrabMouse();
             }
 
             return true;

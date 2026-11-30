@@ -32,13 +32,13 @@ public sealed class CredentialsDialog : TuiDialog
         {
             Result = new VolumeCredentials(_userNameField.Text.Trim(), _passwordField.Text);
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(messageLabel, userNameLabel, _userNameField, passwordLabel, _passwordField);

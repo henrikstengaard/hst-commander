@@ -61,7 +61,7 @@ public sealed class UnexpectedErrorDialog : TuiDialog
         closeButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         AddButton(reportButton);

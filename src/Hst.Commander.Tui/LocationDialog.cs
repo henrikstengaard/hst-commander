@@ -36,27 +36,27 @@ public sealed class LocationDialog : TuiDialog
             }
 
             Result = new LocationDialogResult(null, volumeChoice);
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var homeButton = new Button { Text = "_Home" };
         homeButton.Accepting += (_, e) =>
         {
             Result = new LocationDialogResult(null, null, true);
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var okButton = new Button { Text = "OK", IsDefault = true };
         okButton.Accepting += (_, e) =>
         {
             Result = new LocationDialogResult(_pathField.Text, null);
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(pathLabel, _pathField);

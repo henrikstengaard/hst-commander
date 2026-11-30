@@ -93,7 +93,7 @@ public sealed class VolumeProviderDialog : TuiDialog
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(_searchField, _listView);
@@ -181,7 +181,7 @@ public sealed class VolumeProviderDialog : TuiDialog
         }
 
         Result = choice;
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
     }
 
     /// <summary>Shows the bookmark list read from the store, or says there are no bookmarks.</summary>
@@ -195,7 +195,7 @@ public sealed class VolumeProviderDialog : TuiDialog
         }
 
         var dialog = new BookmarksDialog(bookmarks, _bookmarkStore, _paneFrame, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var bookmark = dialog.Result;
         dialog.Dispose();
         return bookmark;

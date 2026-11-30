@@ -140,7 +140,7 @@ public sealed class SearchDialog : TuiDialog
         closeButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(nameLabel, _nameField, startLabel, _startField, _regexCheckBox, _caseSensitiveCheckBox, _imagesCheckBox,
@@ -299,7 +299,7 @@ public sealed class SearchDialog : TuiDialog
         }
 
         Result = _results[index];
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
     }
 
     protected override void Dispose(bool disposing)

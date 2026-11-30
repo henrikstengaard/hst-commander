@@ -7,14 +7,14 @@ namespace Hst.Commander.Tui;
 ///     UI thread's synchronization context, so <c>await</c> continues on it.
 /// </summary>
 /// <remarks>
-///     Terminal.Gui's own ways, <c>Application.AddTimeout</c> and <c>Application.Invoke</c> (also used by its
+///     Terminal.Gui's own ways, <c>IApplication.AddTimeout</c> and <c>IApplication.Invoke</c> (also used by its
 ///     synchronization context), can't be used from other threads: Terminal.Gui 2.5 holds the lock of its timeouts
 ///     while it runs a timeout, and when a timeout shows a dialog (e.g. an <c>await</c> continuing with
-///     <c>Application.Run</c> after reading a file asynchronously, as on Linux and macOS), the lock is held until the
+///     <c>IApplication.Run</c> after reading a file asynchronously, as on Linux and macOS), the lock is held until the
 ///     dialog closes. Adding a timeout from another thread then waits until the dialog closes, so the dialog's progress
 ///     (e.g. the size counted in the properties dialog) is never shown. Actions are queued instead and run by the main
 ///     loop's <c>Iteration</c> event, which is raised outside the lock in every iteration, also of the loops of
-///     dialogs. <c>Application.Invoke</c> also runs an action at once when called on the UI thread, so a dialog shown
+///     dialogs. <c>IApplication.Invoke</c> also runs an action at once when called on the UI thread, so a dialog shown
 ///     by it would run inside the caller.
 /// </remarks>
 public static class UiThread
@@ -26,13 +26,13 @@ public static class UiThread
 
     /// <summary>
     ///     Runs the queued actions on this thread's main loop and makes it the synchronization context of the thread,
-    ///     also of the sessions of the dialogs, as <c>Application.Run</c> installs Terminal.Gui's. Called after each
-    ///     <c>Application.Init</c>.
+    ///     also of the sessions of the dialogs, as <c>IApplication.Run</c> installs Terminal.Gui's. Called after each
+    ///     <see cref="TuiApp.Start" />.
     /// </summary>
     public static void Attach()
     {
         _threadId = Environment.CurrentManagedThreadId;
-        var application = Application.Instance;
+        var application = TuiApp.App;
         if (!ReferenceEquals(application, _attachedApplication))
         {
             _attachedApplication = application;
@@ -62,7 +62,7 @@ public static class UiThread
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        if (Application.Initialized)
+        if (TuiApp.IsRunning)
         {
             Post(action);
         }

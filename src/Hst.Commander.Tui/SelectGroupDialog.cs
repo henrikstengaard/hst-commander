@@ -44,13 +44,13 @@ public sealed class SelectGroupDialog : TuiDialog
                 _caseSensitiveCheckBox.Value == CheckState.Checked,
                 _filesOnlyCheckBox.Value == CheckState.Checked);
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(filterLabel, _filterField, _caseSensitiveCheckBox, _filesOnlyCheckBox);
