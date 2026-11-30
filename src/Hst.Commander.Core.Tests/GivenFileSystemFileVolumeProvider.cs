@@ -130,6 +130,71 @@ public class GivenFileSystemFileVolumeProvider : IDisposable
         Assert.Contains(character, exception.Message);
     }
 
+    [Theory]
+    [InlineData("h.")]
+    [InlineData("h..")]
+    public async Task When_NameEndingWithDotIsUsedOnFat_Then_IOExceptionIsThrownAndTheFileSystemIsUnchanged(
+        string name)
+    {
+        // arrange: DiscUtils drops trailing dots on FAT, so "h." would add a second "h" entry
+        await using var stream = DiskTestData.CreateFatImage();
+        using (var volume = (DiscFileSystemVolume)await _provider.CreateVolume(stream))
+        {
+            await using (var writeStream = await volume.OpenWrite("h"))
+            {
+                await writeStream.WriteAsync("FAT"u8.ToArray());
+            }
+
+            await volume.CreateContainer("dir1");
+
+            // act
+            var write = await Record.ExceptionAsync(() => volume.OpenWrite(name));
+            var createDirectory = await Record.ExceptionAsync(() => volume.CreateContainer(name));
+            var rename = await Record.ExceptionAsync(() => volume.Rename("dir1", name));
+
+            // assert
+            Assert.Contains("can't end with '.'", Assert.IsType<IOException>(write).Message);
+            Assert.IsType<IOException>(createDirectory);
+            Assert.IsType<IOException>(rename);
+        }
+
+        stream.Position = 0;
+        using var reopenedVolume = (DiscFileSystemVolume)await _provider.CreateVolume(stream);
+        var entries = await reopenedVolume.ListEntries().ToListAsync();
+        Assert.Equal(["dir1", "h"], entries.Select(entry => entry.Name));
+        Assert.Equal(3, entries.Single(entry => entry.Name == "h").Size);
+    }
+
+    [Theory]
+    [InlineData("NTFS")]
+    [InlineData("exFAT")]
+    public async Task When_NameEndingWithDotIsUsedOnNtfsOrExFat_Then_ItIsKept(string fileSystem)
+    {
+        // arrange
+        await using var stream = await CreateImage(fileSystem);
+        using var volume = (DiscFileSystemVolume)await _provider.CreateVolume(stream);
+        await using (var writeStream = await volume.OpenWrite("h"))
+        {
+            await writeStream.WriteAsync("old"u8.ToArray());
+        }
+
+        // act
+        await using (var writeStream = await volume.OpenWrite("h."))
+        {
+            await writeStream.WriteAsync("new!"u8.ToArray());
+        }
+
+        await volume.CreateContainer("dir1.");
+
+        // assert
+        var entries = await volume.ListEntries().Where(entry => !entry.Name.StartsWith('$') &&
+                                                               entry.Name != "System Volume Information")
+            .ToListAsync();
+        Assert.Equal(["dir1.", "h", "h."], entries.Select(entry => entry.Name));
+        Assert.Equal(3, entries.Single(entry => entry.Name == "h").Size);
+        Assert.Equal(4, entries.Single(entry => entry.Name == "h.").Size);
+    }
+
     [Fact]
     public async Task When_ExtWithoutPartitionTableIsOpened_Then_FilesAreListedAndItIsReadOnly()
     {
