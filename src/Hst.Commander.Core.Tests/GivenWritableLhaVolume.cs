@@ -399,4 +399,29 @@ public class GivenWritableLhaVolume
         Assert.Contains("U+D83D", Assert.IsType<IOException>(rename).Message);
         Assert.Equal(["dir1", latin1Name], await ListNamesAsync(await ReopenAsync(stream)));
     }
+
+    [Fact]
+    public async Task When_NameIsTooLongForALevel2Header_Then_IOExceptionIsThrownAndTheArchiveIsUnchanged()
+    {
+        // arrange: a level 2 header has a 16 bit size, names of 1000 characters fit
+        var longName = new string('a', 70000);
+        var name1000 = new string('a', 1000);
+        var (volume, stream) = await CreateEmptyAsync();
+        await volume.CreateContainer("dir1");
+
+        // act
+        var write = await Record.ExceptionAsync(() => WriteAsync(volume, longName, "Amiga"u8.ToArray()));
+        var createDirectory = await Record.ExceptionAsync(() => volume.CreateContainer(longName));
+        var rename = await Record.ExceptionAsync(() => volume.Rename("dir1", longName));
+        await WriteAsync(volume, name1000, "Amiga"u8.ToArray());
+        (volume as IDisposable)?.Dispose();
+
+        // assert
+        Assert.IsType<IOException>(write);
+        Assert.IsType<IOException>(createDirectory);
+        Assert.IsType<IOException>(rename);
+        var reopenedVolume = await ReopenAsync(stream);
+        Assert.Equal(["dir1", name1000], await ListNamesAsync(reopenedVolume));
+        Assert.Equal("Amiga"u8.ToArray(), await ReadAsync(reopenedVolume, name1000));
+    }
 }
