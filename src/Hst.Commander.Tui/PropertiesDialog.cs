@@ -39,8 +39,8 @@ public sealed class PropertiesDialog : TuiDialog
             .Select(group => group.Flags.Sum(flag => flag.Label.Length + 3) + group.Flags.Count - 1)
             .DefaultIfEmpty(0).Max();
         var minimumWidth = 1 + 1 + labelWidth + checkBoxesWidth + 1 + 1 + 2;
-        Width = Dim.Func(_ => Math.Min(Application.Screen.Width,
-            Math.Max(Application.Screen.Width * 70 / 100, minimumWidth)));
+        Width = Dim.Func(_ => Math.Min(TuiApp.App.Screen.Width,
+            Math.Max(TuiApp.App.Screen.Width * 70 / 100, minimumWidth)));
         Add(new Label { X = 1, Y = 1, Width = Dim.Fill(1), Text = properties.Name });
 
         var general = new View { Title = "General", Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
@@ -137,7 +137,7 @@ public sealed class PropertiesDialog : TuiDialog
             }
 
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         IsRunningChanging += (_, e) =>
         {
@@ -154,7 +154,7 @@ public sealed class PropertiesDialog : TuiDialog
             cancelButton.Accepting += (_, e) =>
             {
                 e.Handled = true;
-                Application.RequestStop(this);
+                TuiApp.App.RequestStop(this);
             };
             AddButton(cancelButton);
         }

@@ -60,7 +60,7 @@ public sealed class EditorSearchDialog : TuiDialog
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         AddButton(cancelButton);
         Initialized += (_, _) => _textField.SetFocus();
@@ -81,7 +81,7 @@ public sealed class EditorSearchDialog : TuiDialog
             _backwardsCheckBox.Value == CheckState.Checked);
         ReplaceAll = replaceAll;
         e.Handled = true;
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
     }
 
     private static CheckBox CreateCheckBox(Pos x, int y, string text, bool isChecked) => new()

@@ -59,13 +59,13 @@ public sealed class PanelButtonDialog : TuiDialog
                 Label = labelField.Text.Trim(), Action = actions[index].Id, Background = background,
                 Foreground = foreground
             };
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(labelLabel, labelField, actionLabel, actionList, backgroundLabel, backgroundField, foregroundLabel,

@@ -6,7 +6,7 @@ namespace Hst.Commander.Tui;
 
 /// <summary>
 ///     Adds the function key sequences Terminal.Gui 2.5 doesn't know to its parser of the keys terminals send on Linux
-///     and macOS, see <see cref="ExtraFunctionKeyPattern" />. Called after each <c>Application.Init</c>.
+///     and macOS, see <see cref="ExtraFunctionKeyPattern" />. Called after each <see cref="TuiApp.Start" />.
 /// </summary>
 public static class TerminalKeyPatterns
 {
@@ -19,7 +19,7 @@ public static class TerminalKeyPatterns
     {
         try
         {
-            var parser = Application.Driver?.GetInputProcessor().GetParser();
+            var parser = TuiApp.Current?.Driver?.GetInputProcessor().GetParser();
             var keyboardParser = FindField(parser?.GetType(), "_keyboardParser")?.GetValue(parser);
             if (FindField(keyboardParser?.GetType(), "_patterns")?.GetValue(keyboardParser) is
                     List<AnsiKeyboardParserPattern> patterns &&

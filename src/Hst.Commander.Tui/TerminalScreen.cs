@@ -75,7 +75,7 @@ public static class TerminalScreen
     }
 
     /// <summary>
-    ///     Called before <c>Application.Shutdown</c>. In Windows Terminal, Terminal.Gui's Windows driver switches to a
+    ///     Called before <see cref="TuiApp.Stop" />. In Windows Terminal, Terminal.Gui's Windows driver switches to a
     ///     new, empty screen buffer when shut down (<c>WindowsConsole.Cleanup</c>), and each switch of the active screen
     ///     buffer makes the pseudo console repaint the screen, which Windows Terminal scrolls into its scrollback: a
     ///     screen of empty lines above the output screen each time the TUI was shut down, e.g. for Ctrl+O. So the
@@ -92,7 +92,7 @@ public static class TerminalScreen
 
         try
         {
-            var driver = Application.Driver;
+            var driver = TuiApp.Current?.Driver;
             var winConsoleProperty = driver?.GetType().GetProperty("WinConsole",
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             var winConsole = winConsoleProperty?.GetValue(driver);

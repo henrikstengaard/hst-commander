@@ -38,14 +38,14 @@ public static class TuiMessageBox
             {
                 e.Handled = true;
                 result = buttonIndex;
-                Application.RequestStop(dialog);
+                TuiApp.App.RequestStop(dialog);
             };
             dialog.AddButton(button);
         }
 
         // the default (first) button has the focus, so Enter answers with it and Left/Right move to the others
         dialog.Initialized += (_, _) => dialog.Buttons.FirstOrDefault(b => b.IsDefault)?.SetFocus();
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         return result;
     }
 }

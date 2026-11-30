@@ -99,7 +99,7 @@ public sealed class DeleteProgressDialog : TuiDialog
     {
         _completed = true;
         _taskbar.Clear();
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
     }
 
     protected override void Dispose(bool disposing)

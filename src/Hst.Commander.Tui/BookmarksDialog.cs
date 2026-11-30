@@ -104,7 +104,7 @@ public sealed class BookmarksDialog : TuiDialog
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(_searchField, _listView);
@@ -219,7 +219,7 @@ public sealed class BookmarksDialog : TuiDialog
         }
 
         var dialog = new EditBookmarkDialog(bookmark, _bookmarkStore.CredentialStore.Name, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var changes = dialog.Result;
         dialog.Dispose();
         if (changes != null)
@@ -251,7 +251,7 @@ public sealed class BookmarksDialog : TuiDialog
         _bookmarks = _bookmarkStore.Load();
         if (_bookmarks.Count == 0)
         {
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
             return;
         }
 
@@ -268,6 +268,6 @@ public sealed class BookmarksDialog : TuiDialog
         }
 
         Result = bookmark;
-        Application.RequestStop(this);
+        TuiApp.App.RequestStop(this);
     }
 }

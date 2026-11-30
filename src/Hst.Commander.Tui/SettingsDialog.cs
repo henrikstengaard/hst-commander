@@ -260,13 +260,13 @@ public sealed class SettingsDialog : TuiDialog
                         : _editorCommandField.Text.Trim()
                 })
                 .WithVolumeProviderKeys(SelectedVolumeProviderKeys);
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(tabView);
@@ -417,7 +417,7 @@ public sealed class SettingsDialog : TuiDialog
         editorView.EditRequested += (_, position) =>
         {
             var dialog = new PanelButtonDialog(editor.Columns[position.Column][position.Row], palette);
-            Application.Run(dialog);
+            TuiApp.App.Run(dialog);
             if (dialog.Result is { } button)
             {
                 editor.SetButton(position.Column, position.Row, button);

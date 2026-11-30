@@ -146,7 +146,7 @@ public sealed class EditorDialog : TuiDialog
 
         if (key.KeyCode is KeyCode.Esc or KeyCode.F10)
         {
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
             return true;
         }
 
@@ -255,7 +255,7 @@ public sealed class EditorDialog : TuiDialog
     private (EditorSearchOptions? Options, bool ReplaceAll) ShowSearchDialog(bool replace)
     {
         var dialog = new EditorSearchDialog(_session.LastSearch, replace, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var result = (dialog.Result, dialog.ReplaceAll);
         dialog.Dispose();
         _textView.SetFocus();
@@ -318,7 +318,7 @@ public sealed class EditorDialog : TuiDialog
     private void GoToLine()
     {
         var dialog = new GoToLineDialog(_cursor.Line, _palette);
-        Application.Run(dialog);
+        TuiApp.App.Run(dialog);
         var line = dialog.Result;
         dialog.Dispose();
         _textView.SetFocus();
@@ -356,7 +356,7 @@ public sealed class EditorDialog : TuiDialog
             new FunctionKeyItem("F6", "Prev", () => FindNext(true)),
             new FunctionKeyItem("F7", "Search", Search),
             new FunctionKeyItem("F8", _textView.WordWrap ? "Unwrap" : "Wrap", ToggleWordWrap),
-            new FunctionKeyItem("F10", "Quit", () => Application.RequestStop(this)),
+            new FunctionKeyItem("F10", "Quit", () => TuiApp.App.RequestStop(this)),
             new FunctionKeyItem("C-G", "Line", GoToLine)
         ];
         _keyBar.SetNeedsDraw();
@@ -392,13 +392,13 @@ public sealed class GoToLineDialog : TuiDialog
             }
 
             Result = number;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(lineLabel, _lineField);

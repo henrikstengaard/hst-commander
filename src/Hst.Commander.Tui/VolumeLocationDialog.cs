@@ -32,13 +32,13 @@ public sealed class VolumeLocationDialog : TuiDialog
             }
 
             Result = _locationField.Text;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Application.RequestStop(this);
+            TuiApp.App.RequestStop(this);
         };
 
         Add(locationLabel, _locationField, exampleLabel);

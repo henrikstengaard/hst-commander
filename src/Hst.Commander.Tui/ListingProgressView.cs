@@ -111,7 +111,7 @@ public sealed class ListingProgressView : View, IProgressIndicator
         }
 
         _progressBar.Fraction = (float)Math.Clamp(fraction, 0, 1);
-        Application.LayoutAndDraw();
+        TuiApp.App.LayoutAndDraw();
     }
 
     public void Hide()
@@ -129,7 +129,7 @@ public sealed class ListingProgressView : View, IProgressIndicator
             FocusOnHide?.SetFocus();
         }
 
-        Application.LayoutAndDraw(true);
+        TuiApp.App.LayoutAndDraw(true);
     }
 
     /// <param name="message">Message, shortened to fit the pane.</param>
@@ -142,7 +142,7 @@ public sealed class ListingProgressView : View, IProgressIndicator
         _spinner.AutoSpin = true;
         Visible = true;
         SuperView?.SetNeedsLayout();
-        Application.LayoutAndDraw();
+        TuiApp.App.LayoutAndDraw();
     }
 
     /// <summary>Width of the pane the view is shown in, so it's never wider than the pane.</summary>
