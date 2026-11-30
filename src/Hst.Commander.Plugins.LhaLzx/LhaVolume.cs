@@ -473,11 +473,19 @@ public class LhaVolume : ArchiveVolume<LhaEntry>
         LhaEntry lhaEntry;
         try
         {
-            lhaEntry = Append(add, headerLevel);
+            try
+            {
+                lhaEntry = Append(add, headerLevel);
+            }
+            catch (ArgumentException) when (headerLevel < 2)
+            {
+                lhaEntry = Append(add, 2);
+            }
         }
-        catch (ArgumentException) when (headerLevel < 2)
+        catch (ArgumentException exception)
         {
-            lhaEntry = Append(add, 2);
+            // the path is too long even for a level 2 header
+            throw new IOException(exception.Message, exception);
         }
 
         _entries.Add(lhaEntry);

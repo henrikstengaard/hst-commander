@@ -195,6 +195,49 @@ public class GivenFileSystemFileVolumeProvider : IDisposable
         Assert.Equal(4, entries.Single(entry => entry.Name == "h.").Size);
     }
 
+    [Theory]
+    [InlineData("FAT")]
+    [InlineData("NTFS")]
+    [InlineData("exFAT")]
+    public async Task When_NameLongerThan255CharactersIsUsed_Then_IOExceptionIsThrownAndTheFileSystemIsUnchanged(
+        string fileSystem)
+    {
+        // arrange: DiscUtils would write longer exFAT names with their length cut to a byte, which Windows sees as a
+        // damaged directory; an emoji is two UTF-16 code units
+        var maxName = new string('a', 251) + ".txt";
+        var longNames = new[] { new string('a', 252) + ".txt", string.Concat(Enumerable.Repeat("😀", 128)) };
+        await using var stream = await CreateImage(fileSystem);
+        using (var volume = (DiscFileSystemVolume)await _provider.CreateVolume(stream))
+        {
+            await volume.CreateContainer("dir1");
+
+            // act
+            var exceptions = new List<Exception?>();
+            foreach (var longName in longNames)
+            {
+                exceptions.Add(await Record.ExceptionAsync(() => volume.OpenWrite(longName)));
+                exceptions.Add(await Record.ExceptionAsync(() => volume.CreateContainer(longName)));
+                exceptions.Add(await Record.ExceptionAsync(() => volume.Rename("dir1", longName)));
+            }
+
+            await using (var writeStream = await volume.OpenWrite(maxName))
+            {
+                await writeStream.WriteAsync("Disk"u8.ToArray());
+            }
+
+            // assert
+            Assert.All(exceptions, exception =>
+                Assert.Contains("longer than 255 characters", Assert.IsType<IOException>(exception).Message));
+        }
+
+        stream.Position = 0;
+        using var reopenedVolume = (DiscFileSystemVolume)await _provider.CreateVolume(stream);
+        Assert.Equal([maxName, "dir1"],
+            await reopenedVolume.ListEntries().Select(entry => entry.Name)
+                .Where(name => !name.StartsWith('$') && name != "System Volume Information")
+                .OrderBy(name => name, StringComparer.Ordinal).ToListAsync());
+    }
+
     [Fact]
     public async Task When_ExtWithoutPartitionTableIsOpened_Then_FilesAreListedAndItIsReadOnly()
     {

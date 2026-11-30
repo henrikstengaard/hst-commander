@@ -19,6 +19,9 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
     private const char Separator = '\\';
     private static readonly char[] InvalidNameCharacters = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
+    /// <summary>Maximum length of names on FAT, exFAT and NTFS in UTF-16 code units.</summary>
+    private const int MaxNameLength = 255;
+
     /// <summary>Attributes of the file systems shown and changed as <see cref="EntryAttributes" />.</summary>
     private const EntryAttributes ChangeableAttributes =
         EntryAttributes.ReadOnly | EntryAttributes.Hidden | EntryAttributes.System | EntryAttributes.Archive;
@@ -351,7 +354,8 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
     /// <summary>
     /// Checks a new name: FAT, exFAT, NTFS and DiscUtils don't allow the invalid characters and characters below
     /// U+0020, while other characters (e.g. U+007F-U+009F, which <see cref="char.IsControl(char)" /> counts as control
-    /// characters) are allowed. The message names the invalid character, as it may not be visible.
+    /// characters) are allowed. The message names the invalid character, as it may not be visible. Names can be up to
+    /// 255 UTF-16 code units long, so a character outside the BMP (e.g. an emoji) counts as two.
     /// </summary>
     private static void ValidateName(string name)
     {
@@ -373,6 +377,14 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
             throw new IOException(
                 $"Invalid name '{name}' (character U+{(int)name[index]:X4}), names can't contain " +
                 $"{string.Join(' ', InvalidNameCharacters)} or control characters");
+        }
+
+        // DiscUtils writes longer exFAT names with their length and the number of directory entries cut to a byte, so
+        // other systems (e.g. Windows) see a damaged directory; FAT and NTFS have the same maximum
+        if (name.Length > MaxNameLength)
+        {
+            throw new IOException(
+                $"Name '{name}' is longer than {MaxNameLength} characters, the maximum of the file system");
         }
     }
 
