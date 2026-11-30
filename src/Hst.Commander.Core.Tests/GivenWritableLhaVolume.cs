@@ -377,4 +377,26 @@ public class GivenWritableLhaVolume
             Assert.Equal(await ReadAsync(expected, entry.Name), await ReadAsync(actual, entry.Name));
         }
     }
+
+    [Fact]
+    public async Task When_NameWithCharacterOutsideIso88591IsUsed_Then_IOExceptionIsThrown()
+    {
+        // arrange: names are written as ISO-8859-1, so "€uro.txt" would become "?uro.txt" when saved
+        const string latin1Name = "æøå.txt";
+        var (volume, stream) = await CreateEmptyAsync();
+        await volume.CreateContainer("dir1");
+
+        // act
+        var write = await Record.ExceptionAsync(() => volume.OpenWrite("€uro.txt"));
+        var createDirectory = await Record.ExceptionAsync(() => volume.CreateContainer("ł"));
+        var rename = await Record.ExceptionAsync(() => volume.Rename("dir1", "dir😀"));
+        await WriteAsync(volume, latin1Name, "Amiga"u8.ToArray());
+        (volume as IDisposable)?.Dispose();
+
+        // assert
+        Assert.Contains("U+20AC", Assert.IsType<IOException>(write).Message);
+        Assert.Contains("U+0142", Assert.IsType<IOException>(createDirectory).Message);
+        Assert.Contains("U+D83D", Assert.IsType<IOException>(rename).Message);
+        Assert.Equal(["dir1", latin1Name], await ListNamesAsync(await ReopenAsync(stream)));
+    }
 }

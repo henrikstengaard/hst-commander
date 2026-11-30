@@ -74,6 +74,45 @@ public class GivenAmigaPartitionFileVolumeProvider : IDisposable
         Assert.Equal("Amiga", await reader.ReadToEndAsync());
     }
 
+    [Theory]
+    [MemberData(nameof(FileSystems))]
+    public async Task When_NameWithCharacterOutsideIso88591IsUsed_Then_IOExceptionIsThrownAndNothingIsWritten(
+        string fileSystem, uint fileSystemBlockSize)
+    {
+        // arrange: Hst.Amiga would store "€uro.txt" as "?uro.txt", on FFS in the hash chain of "€uro.txt"
+        const string latin1Name = "æøåÿ.txt";
+        await using var stream = new MemoryStream();
+        await AmigaTestData.WritePartitionImage(stream, GetDosType(fileSystem), fileSystemBlockSize);
+        stream.Position = 0;
+        using (var volume = (AmigaFileSystemVolume)await _provider.CreateVolume(stream))
+        {
+            await volume.CreateContainer("dir1");
+
+            // act
+            var write = await Record.ExceptionAsync(() => volume.OpenWrite("€uro.txt"));
+            var createDirectory = await Record.ExceptionAsync(() => volume.CreateContainer("ł😀"));
+            var rename = await Record.ExceptionAsync(() => volume.Rename("dir1", "dirł"));
+            await using (var writeStream = await volume.OpenWrite(latin1Name))
+            {
+                await writeStream.WriteAsync("Amiga"u8.ToArray());
+            }
+
+            // assert
+            Assert.Contains("U+20AC", Assert.IsType<IOException>(write).Message);
+            Assert.Contains("U+0142", Assert.IsType<IOException>(createDirectory).Message);
+            Assert.Contains("U+0142", Assert.IsType<IOException>(rename).Message);
+        }
+
+        stream.Position = 0;
+        using var reopenedVolume = (AmigaFileSystemVolume)await _provider.CreateVolume(stream);
+        Assert.Equal(["dir1", latin1Name],
+            await reopenedVolume.ListEntries().Select(entry => entry.Name).OrderBy(name => name, StringComparer.Ordinal)
+                .ToListAsync());
+        await using var readStream = await reopenedVolume.OpenRead(latin1Name);
+        using var reader = new StreamReader(readStream, Encoding.ASCII);
+        Assert.Equal("Amiga", await reader.ReadToEndAsync());
+    }
+
     [Fact]
     public async Task When_AdfAndRdbImageAreDetected_Then_TheyAreNotOpenedAsPartitionImages()
     {
