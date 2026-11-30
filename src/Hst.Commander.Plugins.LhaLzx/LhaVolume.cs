@@ -418,6 +418,15 @@ public class LhaVolume : ArchiveVolume<LhaEntry>
         {
             throw new IOException($"Name '{name}' is not valid");
         }
+
+        // names are written as ISO-8859-1, replacing other characters with '?', so the entry would change its name
+        var index = name.AsSpan().IndexOfAnyExceptInRange('\0', 'ÿ');
+        if (index >= 0)
+        {
+            throw new IOException(
+                $"Name '{name}' is not valid (character U+{(int)name[index]:X4}), names in lha archives can only " +
+                "contain ISO-8859-1 characters");
+        }
     }
 
     /// <summary>

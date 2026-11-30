@@ -313,6 +313,17 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
             throw new IOException($"Invalid Amiga name '{name}', names can't contain '/' or ':'");
         }
 
+        // Amiga names are ISO-8859-1, which Hst.Amiga encodes replacing other characters with '?' (or a similar
+        // letter, e.g. 'l' for 'ł') while FFS hashes the name as given, so the entry couldn't be found by its name and
+        // writing the stored name again would add a second entry with it
+        var index = name.AsSpan().IndexOfAnyExceptInRange('\0', 'ÿ');
+        if (index >= 0)
+        {
+            throw new IOException(
+                $"Invalid Amiga name '{name}' (character U+{(int)name[index]:X4}), names can only contain ISO-8859-1 " +
+                "characters");
+        }
+
         if (name.Length > _maxNameLength)
         {
             throw new IOException(
