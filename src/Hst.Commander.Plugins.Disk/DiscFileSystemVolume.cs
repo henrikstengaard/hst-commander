@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using DiscUtils;
 using DiscUtils.Ext;
+using DiscUtils.Fat;
 using Hst.Commander.Abstractions;
 
 namespace Hst.Commander.Plugins.Disk;
@@ -171,6 +172,7 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
     {
         ThrowIfReadOnly();
         ValidateName(name);
+        ValidateFatName(name);
 
         var info = FindEntry(_currentPathComponents, name);
         if (info is { IsDirectory: true })
@@ -186,6 +188,7 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
     {
         ThrowIfReadOnly();
         ValidateName(name);
+        ValidateFatName(name);
 
         switch (FindEntry(_currentPathComponents, name))
         {
@@ -231,6 +234,7 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
     {
         ThrowIfReadOnly();
         ValidateName(newName);
+        ValidateFatName(newName);
 
         var info = FindEntry(_currentPathComponents, name) ?? throw new FileNotFoundException($"Entry '{name}' not found");
         if (info.Name.Equals(newName, StringComparison.Ordinal))
@@ -351,6 +355,19 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
         {
             throw new IOException(
                 $"Invalid name '{name}', names can't contain {string.Join(' ', InvalidNameCharacters)}");
+        }
+    }
+
+    /// <summary>
+    /// Checks a new name on FAT, which can't end with '.': DiscUtils (like Windows and Linux) drops trailing dots, so
+    /// the entry couldn't be found by its name afterwards, and writing e.g. "h." in a directory with "h" would add a
+    /// second "h" entry, after which the file system can't be mounted. exFAT and NTFS keep trailing dots.
+    /// </summary>
+    private void ValidateFatName(string name)
+    {
+        if (_fileSystem is FatFileSystem && name.EndsWith('.'))
+        {
+            throw new IOException($"Invalid name '{name}', names on FAT can't end with '.'");
         }
     }
 
