@@ -319,6 +319,7 @@ dotnet test src/Hst.Commander.Core.Tests/Hst.Commander.Core.Tests.csproj --logge
 | `SSH.NET` | 2026.0.0 | `Hst.Commander.Plugins.Ftp` — SFTP client (with `BouncyCastle.Cryptography`) |
 | `SMBLibrary` | 1.5.8.1 | `Hst.Commander.Plugins.Smb` (external plugin, not included with the apps) — SMB 2/3 client (LGPL-3.0-or-later); its version and source commit are also in the plugin's `THIRD-PARTY-NOTICES.txt` and `build-and-release.yml` |
 | `Terminal.Gui` | 2.6.0 | `Hst.Commander.Tui` — TUI framework |
+| `Terminal.Gui.Editor` | 2.5.7 | `Hst.Commander.Tui` — multi-line text views (the built-in editor, properties tabs, licenses, error reports), replacing Terminal.Gui's obsolete `TextView` (alpha) |
 | `Avalonia`, `Avalonia.Desktop`, `Avalonia.Themes.Fluent` | 12.1.4 | `Hst.Commander.Gui` — desktop GUI framework |
 | `xunit` | 2.5.3 | `Hst.Commander.Core.Tests` |
 | `coverlet.collector` | 6.0.0 | `Hst.Commander.Core.Tests` — coverage |

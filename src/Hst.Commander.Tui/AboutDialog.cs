@@ -154,15 +154,11 @@ public sealed class LicenseDialog : TuiDialog
         Height = Dim.Percent(90);
         SetScheme(palette.DialogColorScheme);
 
-        var textView = new TextView
-        {
-            X = 0,
-            Y = 0,
-            Width = Dim.Fill(),
-            Height = Dim.Fill(1),
-            ReadOnly = true,
-            Text = notice.Text.Replace("\r\n", "\n")
-        };
+        var textView = TextEditors.CreateReadOnly(notice.Text.Replace("\r\n", "\n"));
+        textView.X = 0;
+        textView.Y = 0;
+        textView.Width = Dim.Fill();
+        textView.Height = Dim.Fill(1);
 
         var closeButton = new Button { Text = "Close", IsDefault = true };
         closeButton.Accepting += (_, e) =>
