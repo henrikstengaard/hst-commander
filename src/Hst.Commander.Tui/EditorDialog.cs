@@ -143,8 +143,10 @@ public sealed class EditorDialog : TuiDialog
         switch (TuiMessageBox.Query("Edit", $"Save the changes to '{_session.Name}'?", "Save", "Discard", "Cancel"))
         {
             case 0:
-                // saved synchronously, so the dialog only closes when saving worked
-                return Task.Run(() => TrySaveAsync()).GetAwaiter().GetResult();
+                // saved synchronously, so the dialog only closes when saving worked; the text is read here, as the
+                // editor's document can only be used on the UI thread
+                var text = _textView.EditedText;
+                return Task.Run(() => TrySaveAsync(text)).GetAwaiter().GetResult();
             case 1:
                 return true;
             default:
@@ -155,7 +157,7 @@ public sealed class EditorDialog : TuiDialog
 
     private async Task SaveAsync()
     {
-        if (await TrySaveAsync())
+        if (await TrySaveAsync(_textView.EditedText))
         {
             _message = $"Saved '{_session.Name}'";
         }
@@ -164,7 +166,7 @@ public sealed class EditorDialog : TuiDialog
     }
 
     /// <summary>Saves the text, showing errors (e.g. a character the file's encoding can't hold) and returning false.</summary>
-    private async Task<bool> TrySaveAsync()
+    private async Task<bool> TrySaveAsync(string text)
     {
         if (_session.IsReadOnly)
         {
@@ -174,7 +176,7 @@ public sealed class EditorDialog : TuiDialog
 
         try
         {
-            await _session.SaveAsync(_textView.EditedText);
+            await _session.SaveAsync(text);
             _modified = false;
             return true;
         }
