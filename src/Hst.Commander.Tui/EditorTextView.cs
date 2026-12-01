@@ -1,181 +1,135 @@
-using System.Drawing;
-using System.Reflection;
 using System.Text;
 using Hst.Commander.Core;
+using Terminal.Gui.Editor.Document;
+using TuiEditor = Terminal.Gui.Editor.Editor;
 
 namespace Hst.Commander.Tui;
 
 /// <summary>
-///     The text view of the editor, with the cursor and selection as indexes in its text with LF line breaks, the
-///     positions <see cref="EditorSearch" /> and <see cref="EditorSession" /> use. Terminal.Gui's
-///     <see cref="TextView" /> keeps rows and columns of the wrapped lines when word wrapped and doesn't expose the
-///     mapping to the lines of the text, so its private methods for it are used (the package version is pinned); without
-///     them the positions are of the wrapped lines.
+///     The text view of the built-in editor: tui-cs/Editor's <see cref="TuiEditor" />, with the cursor and selection as
+///     indexes in its text with LF line breaks, the positions <see cref="EditorSearch" /> and <see cref="EditorSession" />
+///     use. The editor's document keeps the line breaks inserted (Enter inserts the document's, a paste those of the
+///     clipboard), so its offsets are mapped to and from the text with LF line breaks.
 /// </summary>
-public sealed class EditorTextView : TextView
+public sealed class EditorTextView : TuiEditor
 {
-    private const string Caller = nameof(EditorTextView);
-    private const BindingFlags PrivateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
+    public EditorTextView() => TextEditors.RemoveTerminalConflicts(this);
 
-    private static readonly MethodInfo? SetWrapModelMethod = typeof(TextView).GetMethod("SetWrapModel", PrivateInstance);
-    private static readonly MethodInfo? UpdateWrapModelMethod = typeof(TextView).GetMethod("UpdateWrapModel", PrivateInstance);
-    private static readonly MethodInfo? GetUnwrappedPositionMethod =
-        typeof(TextView).GetMethod("GetUnwrappedPosition", PrivateInstance);
-    private static readonly MethodInfo? InsertAllTextMethod = typeof(TextView).GetMethod("InsertAllText", PrivateInstance);
+    /// <summary>The document, which the editor always has (an empty one when created).</summary>
+    private TextDocument CurrentDocument =>
+        Document ?? throw new InvalidOperationException("The editor has no document");
 
-    /// <summary>The text with LF line breaks; <see cref="TextView.Text" /> has the line breaks of the host.</summary>
-    public string EditedText => EditorDocument.NormalizeLineBreaks(Text);
+    /// <summary>The text with LF line breaks; <see cref="TuiEditor.Text" /> has the line breaks inserted.</summary>
+    public string EditedText => EditorDocument.NormalizeLineBreaks(CurrentDocument.Text);
 
-    /// <summary>Index of the cursor in <see cref="EditedText" />.</summary>
-    public int CursorIndex => GetIndex(EditedText, GetUnwrappedPosition(CurrentRow, CurrentColumn));
-
-    /// <summary>Index and length of the selected text in <see cref="EditedText" />, the cursor when nothing is selected.</summary>
-    public (int Index, int Length) Selection
+    /// <summary>One-based line and column of the cursor, where columns count runes like the cells of a line.</summary>
+    public (int Line, int Column) CursorPosition
     {
         get
         {
-            var text = EditedText;
-            var cursor = GetIndex(text, GetUnwrappedPosition(CurrentRow, CurrentColumn));
-            if (!IsSelecting || SelectedLength == 0)
+            var line = CurrentDocument.GetLineByOffset(CaretOffset);
+            var text = CurrentDocument.GetText(line.Offset, CaretOffset - line.Offset);
+            var column = 1;
+            for (var index = 0; index < text.Length; column++)
             {
-                return (cursor, 0);
+                index += Rune.TryGetRuneAt(text, index, out var rune) ? rune.Utf16SequenceLength : 1;
             }
 
-            var start = GetIndex(text, GetUnwrappedPosition(SelectionStartRow, SelectionStartColumn));
-            return (Math.Min(start, cursor), Math.Abs(cursor - start));
+            return (line.LineNumber, column);
         }
     }
+
+    /// <summary>Index and length of the selected text in <see cref="EditedText" />, the cursor when nothing is selected.</summary>
+    public (int Index, int Length) TextSelection
+    {
+        get
+        {
+            var text = CurrentDocument.Text;
+            if (!HasSelection)
+            {
+                return (ToTextIndex(text, CaretOffset), 0);
+            }
+
+            var start = ToTextIndex(text, SelectionStart);
+            return (start, ToTextIndex(text, SelectionEnd) - start);
+        }
+    }
+
+    /// <summary>Replaces the text, which can't be undone and is unmodified, moving the cursor to the start.</summary>
+    public void Load(string text) => Document = new TextDocument(text);
 
     /// <summary>Selects text (moving the cursor to its end) and scrolls it into view; a zero length moves the cursor.</summary>
     public void Select(int index, int length)
     {
-        var text = EditedText;
-        var (startRow, startColumn) = GetPosition(text, index);
-        var (endRow, endColumn) = GetPosition(text, index + length);
-        RunUnwrapped(() =>
+        var text = CurrentDocument.Text;
+        var start = ToDocumentOffset(text, index);
+        if (length <= 0)
         {
-            IsSelecting = false;
-            InsertionPoint = new Point(endColumn, endRow);
-            if (length > 0)
-            {
-                SelectionStartRow = startRow;
-                SelectionStartColumn = startColumn;
-            }
-        });
-        // scrolls the cursor into view in the wrapped lines
-        InsertionPoint = InsertionPoint;
+            ClearSelection();
+            CaretOffset = start;
+        }
+        else
+        {
+            // the start and length of the selection in the document
+            SelectRange(start, ToDocumentOffset(text, index + length) - start);
+        }
+
         SetNeedsDraw();
     }
 
     /// <summary>Replaces the selected text (or inserts at the cursor), so it can be undone.</summary>
-    public void ReplaceSelection(string replacement)
+    public void ReplaceSelectedText(string replacement)
     {
-        if (IsSelecting && SelectedLength > 0)
+        if (HasSelection)
         {
-            DeleteCharRight();
-        }
-
-        IsSelecting = false;
-        InsertMultiline(replacement);
-    }
-
-    /// <summary>Replaces all text, so it can be undone, keeping the cursor near where it was.</summary>
-    public void ReplaceAll(string text)
-    {
-        var cursor = CursorIndex;
-        if (InsertAllTextMethod == null)
-        {
-            Text = text;
+            ReplaceSelection(replacement);
         }
         else
         {
-            SelectAll();
-            DeleteCharRight();
-            IsSelecting = false;
-            InsertMultiline(text);
+            CurrentDocument.Insert(CaretOffset, replacement);
         }
+    }
 
+    /// <summary>Replaces all text in one step that can be undone, keeping the cursor near where it was.</summary>
+    public void ReplaceAllText(string text)
+    {
+        var (cursor, _) = TextSelection;
+        ClearSelection();
+        CurrentDocument.Replace(0, CurrentDocument.TextLength, text);
         Select(Math.Min(cursor, text.Length), 0);
     }
 
-    private void InsertMultiline(string text)
+    /// <summary>
+    ///     Index in the text with LF line breaks of an offset in the document's text, where each CR LF is one character
+    ///     (a lone CR stays one character).
+    /// </summary>
+    public static int ToTextIndex(string documentText, int offset)
     {
-        if (text.Length == 0)
+        offset = Math.Clamp(offset, 0, documentText.Length);
+        var index = offset;
+        for (var i = 0; i + 1 < offset; i++)
         {
-            return;
+            if (documentText[i] == '\r' && documentText[i + 1] == '\n')
+            {
+                index--;
+                i++;
+            }
         }
 
-        if (InsertAllTextMethod != null)
-        {
-            InsertAllTextMethod.Invoke(this, [text, false]);
-            OnContentsChanged();
-        }
-        else
-        {
-            InsertText(text);
-        }
+        return index;
     }
 
-    /// <summary>Runs an action with the rows and columns of the lines of the text, also when word wrapped.</summary>
-    private void RunUnwrapped(Action action)
+    /// <summary>Offset in the document's text of an index in the text with LF line breaks, see <see cref="ToTextIndex" />.</summary>
+    public static int ToDocumentOffset(string documentText, int index)
     {
-        if (!WordWrap || SetWrapModelMethod == null || UpdateWrapModelMethod == null)
+        var offset = 0;
+        for (var position = 0; position < index && offset < documentText.Length; position++)
         {
-            action();
-            return;
+            offset += documentText[offset] == '\r' && offset + 1 < documentText.Length && documentText[offset + 1] == '\n'
+                ? 2
+                : 1;
         }
 
-        SetWrapModelMethod.Invoke(this, [Caller]);
-        try
-        {
-            action();
-        }
-        finally
-        {
-            UpdateWrapModelMethod.Invoke(this, [Caller]);
-        }
-    }
-
-    private (int Row, int Column) GetUnwrappedPosition(int row, int column)
-    {
-        if (!WordWrap || GetUnwrappedPositionMethod?.Invoke(this, [row, column]) is not ValueTuple<int, int> position)
-        {
-            return (row, column);
-        }
-
-        return position;
-    }
-
-    /// <summary>Index in the text of a row and column, where columns count runes like the cells of a line.</summary>
-    private static int GetIndex(string text, (int Row, int Column) position)
-    {
-        var lineStart = EditorSession.GetLineIndex(text, position.Row + 1);
-        var lineEnd = text.IndexOf('\n', lineStart);
-        if (lineEnd < 0)
-        {
-            lineEnd = text.Length;
-        }
-
-        var index = lineStart;
-        for (var column = 0; column < position.Column && index < lineEnd; column++)
-        {
-            index += Rune.TryGetRuneAt(text, index, out var rune) ? rune.Utf16SequenceLength : 1;
-        }
-
-        return Math.Min(index, lineEnd);
-    }
-
-    private static (int Row, int Column) GetPosition(string text, int index)
-    {
-        var (line, _) = EditorSession.GetLineColumn(text, index);
-        var lineStart = EditorSession.GetLineIndex(text, line);
-        var column = 0;
-        for (var i = lineStart; i < Math.Min(index, text.Length);)
-        {
-            i += Rune.TryGetRuneAt(text, i, out var rune) ? rune.Utf16SequenceLength : 1;
-            column++;
-        }
-
-        return (line - 1, column);
+        return offset;
     }
 }

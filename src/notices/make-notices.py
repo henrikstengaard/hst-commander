@@ -45,6 +45,8 @@ LICENSE_URLS = {
     'microcom.txt': 'https://raw.githubusercontent.com/kekekeks/MicroCom/master/LICENSE',
     'tmds-dbus.txt': 'https://raw.githubusercontent.com/tmds/Tmds.DBus/main/COPYING',
     'terminal-gui.txt': 'https://raw.githubusercontent.com/gui-cs/Terminal.Gui/v2_develop/LICENSE',
+    'avaloniaedit.txt': 'https://raw.githubusercontent.com/AvaloniaUI/AvaloniaEdit/master/LICENSE',
+    'avalonedit.txt': 'https://raw.githubusercontent.com/icsharpcode/AvalonEdit/master/LICENSE',
     'colorhelper.txt': 'https://raw.githubusercontent.com/iamartyom/ColorHelper/master/LICENSE',
     'wcwidth.txt': 'https://raw.githubusercontent.com/spectreconsole/wcwidth/main/LICENSE.md',
     'markdig.txt': 'https://raw.githubusercontent.com/xoofx/markdig/master/license.txt',
@@ -127,6 +129,14 @@ SECTIONS = [
           'libpng, zlib, FreeType, libjpeg-turbo and libwebp, listed with their licenses in\n'
           'THIRD-PARTY-NOTICES-SKIASHARP.txt.')),
     ('Terminal.Gui', 'https://github.com/gui-cs/Terminal.Gui', 'MIT', None, ['Terminal.Gui'], lic('terminal-gui.txt')),
+    ('Terminal.Gui.Editor', 'https://github.com/tui-cs/Editor', 'MIT', None, ['Terminal.Gui.Editor'],
+     join(pkg('Terminal.Gui.Editor', 'LICENSE'),
+          'Terminal.Gui.Editor includes code adapted from AvaloniaEdit\n'
+          '(https://github.com/AvaloniaUI/AvaloniaEdit), licensed under the MIT license:',
+          lic('avaloniaedit.txt'),
+          'AvaloniaEdit is based on AvalonEdit (https://github.com/icsharpcode/AvalonEdit), licensed\n'
+          'under the MIT license:',
+          lic('avalonedit.txt'))),
     ('ColorHelper', 'https://github.com/iamartyom/ColorHelper', 'MIT', None, ['ColorHelper'], lic('colorhelper.txt')),
     ('Wcwidth', 'https://github.com/spectreconsole/wcwidth', 'MIT', None, ['Wcwidth'], lic('wcwidth.txt')),
     ('Markdig', 'https://github.com/xoofx/markdig', 'BSD-2-Clause', None, ['Markdig'], lic('markdig.txt')),

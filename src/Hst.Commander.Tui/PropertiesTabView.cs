@@ -1,4 +1,5 @@
 using Hst.Commander.Abstractions;
+using TuiEditor = Terminal.Gui.Editor.Editor;
 
 namespace Hst.Commander.Tui;
 
@@ -21,7 +22,7 @@ internal sealed class PropertiesTabView : View
 
     private readonly PropertiesTab _tab;
     private readonly Label _noTextLabel;
-    private readonly TextView _textView;
+    private readonly TuiEditor _textView;
     private readonly Button _addButton;
     private readonly Button _deleteButton;
     private string _validText;
@@ -39,7 +40,7 @@ internal sealed class PropertiesTabView : View
 
         _noTextLabel = new Label { X = 0, Y = 0, Text = tab.NoTextMessage };
         _validText = tab.Text ?? string.Empty;
-        _textView = new TextView
+        _textView = new TuiEditor
         {
             X = 0,
             Y = 0,
@@ -47,15 +48,22 @@ internal sealed class PropertiesTabView : View
             Height = Dim.Func(_ => GetTextRows()),
             Text = _validText,
             ReadOnly = !tab.CanChange,
-            TabKeyAddsTab = false,
-            // Enter saves a single-line text like other dialogs, but adds a line to multi-line texts
-            EnterKeyAddsLine = tab.IsMultiline,
             WordWrap = !tab.IsMultiline
         };
+        TextEditors.RemoveTerminalConflicts(_textView);
+        TextEditors.UseTabForFocus(_textView);
+        if (!tab.IsMultiline)
+        {
+            // Enter saves a single-line text like other dialogs, but adds a line to multi-line texts. The editor stays
+            // multi-line, so a long text wraps on the rows shown (a single-line editor scrolls one row)
+            _textView.KeyBindings.Remove(Key.Enter);
+            _textView.KeyBindings.Add(Key.Enter, Command.Accept);
+        }
+
         // the built-in scroll bar shows itself while the text has more rows than shown
         _textView.ViewportSettings |= ViewportSettingsFlags.HasVerticalScrollBar;
         _textView.KeyDown += (_, key) => key.Handled = IsTooLong(key);
-        _textView.ContentsChanged += (_, _) => LimitText();
+        _textView.ContentChanged += (_, _) => LimitText();
 
         // the buttons are right below the message and the text view
         _addButton = new Button { X = 0, Y = 1, Text = tab.AddText, Enabled = tab.CanChange };
@@ -109,7 +117,7 @@ internal sealed class PropertiesTabView : View
     /// <summary>True when a typed character would make a single-line text longer than its maximum length.</summary>
     private bool IsTooLong(Key key) =>
         !_tab.IsMultiline && _tab.MaxLength > 0 && key.AsRune is { Value: >= ' ' } &&
-        !key.IsCtrl && !key.IsAlt && _textView.SelectedLength == 0 &&
+        !key.IsCtrl && !key.IsAlt && !_textView.HasSelection &&
         _textView.Text.Length >= _tab.MaxLength;
 
     /// <summary>
@@ -126,10 +134,11 @@ internal sealed class PropertiesTabView : View
         var text = _textView.Text;
         if (text.Contains('\n') || text.Contains('\r') || (_tab.MaxLength > 0 && text.Length > _tab.MaxLength))
         {
-            var cursorPosition = _textView.InsertionPoint;
+            var cursor = _textView.CaretOffset;
             var singleLine = text.ReplaceLineEndings(" ");
-            SetText(_tab.MaxLength > 0 && singleLine.Length > _tab.MaxLength ? _validText : singleLine);
-            _textView.InsertionPoint = cursorPosition;
+            var limited = _tab.MaxLength > 0 && singleLine.Length > _tab.MaxLength ? _validText : singleLine;
+            SetText(limited);
+            _textView.CaretOffset = Math.Min(cursor, limited.Length);
             return;
         }
 

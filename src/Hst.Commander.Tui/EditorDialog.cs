@@ -6,9 +6,9 @@ namespace Hst.Commander.Tui;
 /// <summary>
 ///     Modal full screen built-in editor (F4) of a text file. F2 or Ctrl+S saves, F7 or Ctrl+F searches for text or a
 ///     regular expression, F4 replaces (one at a time or all), F5 finds the next match and F6 the previous one, F8
-///     toggles word wrap and Ctrl+G goes to a line. Editing keys are Terminal.Gui's text view's, with Ctrl+V pasting and
-///     Ctrl+Y redoing like desktop editors (Ctrl+Z undoes, Ctrl+C copies, Ctrl+X cuts, Ctrl+A selects all). Esc or F10
-///     closes the editor, asking to save changes.
+///     toggles word wrap and Ctrl+G goes to a line. Editing keys are tui-cs/Editor's, like desktop editors (Ctrl+Z
+///     undoes, Ctrl+Y redoes, Ctrl+C copies, Ctrl+X cuts, Ctrl+V pastes, Ctrl+A selects all). Esc or F10 closes the
+///     editor, asking to save changes.
 /// </summary>
 public sealed class EditorDialog : TuiDialog
 {
@@ -17,7 +17,6 @@ public sealed class EditorDialog : TuiDialog
     private readonly Label _statusLabel;
     private readonly EditorTextView _textView;
     private readonly FunctionKeyBarView _keyBar;
-    private (int Line, int Column) _cursor = (1, 1);
     private bool _modified;
     private string? _message;
 
@@ -40,9 +39,10 @@ public sealed class EditorDialog : TuiDialog
             Y = 1,
             Width = Dim.Fill(),
             Height = Dim.Fill(1),
-            Text = session.Document.Text,
             ReadOnly = session.IsReadOnly
         };
+        // a document of its own, so opening the file can't be undone
+        _textView.Load(session.Document.Text);
         _textView.SetScheme(TuiPalette.CreateScheme(text, text));
         _keyBar = new FunctionKeyBarView
         {
@@ -54,19 +54,16 @@ public sealed class EditorDialog : TuiDialog
             TitleAttribute = palette.Menu
         };
 
+        // raised before the editor's key bindings, so these keys are the dialog's
         _textView.KeyDown += (_, key) => key.Handled = HandleKey(key);
-        // raised when the text view is initialized too, so the text is compared with the text saved, which also
-        // shows it unmodified after undoing all changes
-        _textView.ContentsChanged += (_, _) =>
+        // the text is compared with the text saved, which also shows it unmodified after undoing all changes
+        _textView.ContentChanged += (_, _) =>
         {
             _modified = _session.IsModified(_textView.EditedText);
             UpdateStatus();
         };
-        _textView.UnwrappedCursorPositionChanged += (_, position) =>
-        {
-            _cursor = (position.Y + 1, position.X + 1);
-            UpdateStatus();
-        };
+        // the status reads the cursor's position
+        _textView.CaretChanged += (_, _) => UpdateStatus();
         // esc closes the dialog without asking, so it's handled like f10
         IsRunningChanging += (_, e) => e.Cancel = !e.NewValue && !ConfirmClose();
 
@@ -126,24 +123,6 @@ public sealed class EditorDialog : TuiDialog
             return true;
         }
 
-        if (key == Key.V.WithCtrl)
-        {
-            _textView.Paste();
-            return true;
-        }
-
-        if (key == Key.Y.WithCtrl)
-        {
-            _textView.Redo();
-            return true;
-        }
-
-        // the text view opens a file with ctrl+l
-        if (key == Key.L.WithCtrl)
-        {
-            return true;
-        }
-
         if (key.KeyCode is KeyCode.Esc or KeyCode.F10)
         {
             TuiApp.App.RequestStop(this);
@@ -164,8 +143,10 @@ public sealed class EditorDialog : TuiDialog
         switch (TuiMessageBox.Query("Edit", $"Save the changes to '{_session.Name}'?", "Save", "Discard", "Cancel"))
         {
             case 0:
-                // saved synchronously, so the dialog only closes when saving worked
-                return Task.Run(() => TrySaveAsync()).GetAwaiter().GetResult();
+                // saved synchronously, so the dialog only closes when saving worked; the text is read here, as the
+                // editor's document can only be used on the UI thread
+                var text = _textView.EditedText;
+                return Task.Run(() => TrySaveAsync(text)).GetAwaiter().GetResult();
             case 1:
                 return true;
             default:
@@ -176,7 +157,7 @@ public sealed class EditorDialog : TuiDialog
 
     private async Task SaveAsync()
     {
-        if (await TrySaveAsync())
+        if (await TrySaveAsync(_textView.EditedText))
         {
             _message = $"Saved '{_session.Name}'";
         }
@@ -185,7 +166,7 @@ public sealed class EditorDialog : TuiDialog
     }
 
     /// <summary>Saves the text, showing errors (e.g. a character the file's encoding can't hold) and returning false.</summary>
-    private async Task<bool> TrySaveAsync()
+    private async Task<bool> TrySaveAsync(string text)
     {
         if (_session.IsReadOnly)
         {
@@ -195,7 +176,7 @@ public sealed class EditorDialog : TuiDialog
 
         try
         {
-            await _session.SaveAsync(_textView.EditedText);
+            await _session.SaveAsync(text);
             _modified = false;
             return true;
         }
@@ -236,7 +217,7 @@ public sealed class EditorDialog : TuiDialog
                 var (text, count) = EditorSearch.ReplaceAll(_textView.EditedText, options);
                 if (count > 0)
                 {
-                    _textView.ReplaceAll(text);
+                    _textView.ReplaceAllText(text);
                 }
 
                 _message = count == 0 ? $"'{options.Text}' not found" : $"Replaced {count:N0} matches";
@@ -283,13 +264,13 @@ public sealed class EditorDialog : TuiDialog
         try
         {
             var text = _textView.EditedText;
-            var (index, length) = _textView.Selection;
+            var (index, length) = _textView.TextSelection;
             var start = options.Backwards ? index : index + length;
             if (replace && EditorSearch.IsMatch(text, options, index, length))
             {
                 var replacement = EditorSearch.GetReplacement(text, options, new EditorMatch(index, length));
                 _textView.Select(index, length);
-                _textView.ReplaceSelection(replacement);
+                _textView.ReplaceSelectedText(replacement);
                 text = _textView.EditedText;
                 start = options.Backwards ? index : index + replacement.Length;
             }
@@ -317,7 +298,7 @@ public sealed class EditorDialog : TuiDialog
 
     private void GoToLine()
     {
-        var dialog = new GoToLineDialog(_cursor.Line, _palette);
+        var dialog = new GoToLineDialog(_textView.CursorPosition.Line, _palette);
         TuiApp.App.Run(dialog);
         var line = dialog.Result;
         dialog.Dispose();
@@ -330,18 +311,15 @@ public sealed class EditorDialog : TuiDialog
 
     private void ToggleWordWrap()
     {
-        // turning word wrap on or off moves the cursor to the start, so it's moved back
-        var (index, length) = _textView.Selection;
         _textView.WordWrap = !_textView.WordWrap;
-        _textView.Select(index, length);
         UpdateKeyBar();
         UpdateStatus();
     }
 
     private void UpdateStatus()
     {
-        _statusLabel.Text = _message ??
-                            _session.GetStatusText(_cursor.Line, _cursor.Column, _modified, _textView.WordWrap);
+        var (line, column) = _textView.CursorPosition;
+        _statusLabel.Text = _message ?? _session.GetStatusText(line, column, _modified, _textView.WordWrap);
         // a message is shown until the next key
         _message = null;
     }

@@ -34,16 +34,11 @@ public sealed class UnexpectedErrorDialog : TuiDialog
         Add(CreateLabel(y++,
             logFile == null ? string.Empty : lastRun ? $"Errors are logged in {logFile}" : $"Logged to {logFile}"));
 
-        var textView = new TextView
-        {
-            X = 0,
-            Y = y + 1,
-            Width = Dim.Fill(),
-            Height = Dim.Fill(1),
-            ReadOnly = true,
-            WordWrap = false,
-            Text = report.Text.ReplaceLineEndings("\n")
-        };
+        var textView = TextEditors.CreateReadOnly(report.Text.ReplaceLineEndings("\n"));
+        textView.X = 0;
+        textView.Y = y + 1;
+        textView.Width = Dim.Fill();
+        textView.Height = Dim.Fill(1);
         Add(textView);
 
         var reportButton = new Button { Text = "Report on GitHub", IsDefault = true };
