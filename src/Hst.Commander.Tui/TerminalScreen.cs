@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using Hst.Commander.Core;
@@ -43,9 +42,6 @@ public static class TerminalScreen
     private static IntPtr _outputHandle;
     private static IntPtr _tuiHandle;
 
-    /// <summary>True when the TUI was shut down without switching the active screen buffer, see <see cref="BeforeShutdown" />.</summary>
-    private static bool _screenBufferKept;
-
     /// <summary>
     ///     Called before the TUI is started, so it doesn't draw over the output screen. Windows Terminal and Unix
     ///     terminals draw the TUI on the alternate screen, but the classic Windows console draws it on the standard
@@ -75,83 +71,16 @@ public static class TerminalScreen
     }
 
     /// <summary>
-    ///     Called before <see cref="TuiApp.Stop" />. In Windows Terminal, Terminal.Gui's Windows driver switches to a
-    ///     new, empty screen buffer when shut down (<c>WindowsConsole.Cleanup</c>), and each switch of the active screen
-    ///     buffer makes the pseudo console repaint the screen, which Windows Terminal scrolls into its scrollback: a
-    ///     screen of empty lines above the output screen each time the TUI was shut down, e.g. for Ctrl+O. So the
-    ///     driver's console is cleaned up here without switching (restoring the console mode and cursor and stopping
-    ///     reading input), and removed from the driver, which then only leaves the alternate screen. When Terminal.Gui's
-    ///     internals differ, nothing is done and the driver cleans up itself.
-    /// </summary>
-    public static void BeforeShutdown()
-    {
-        if (!OperatingSystem.IsWindows() || !IsWindowsTerminal)
-        {
-            return;
-        }
-
-        try
-        {
-            var driver = TuiApp.Current?.Driver;
-            var winConsoleProperty = driver?.GetType().GetProperty("WinConsole",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            var winConsole = winConsoleProperty?.GetValue(driver);
-            var setWinConsole = winConsoleProperty?.GetSetMethod(true);
-            if (winConsole == null || setWinConsole == null)
-            {
-                return;
-            }
-
-            var consoleType = winConsole.GetType();
-            const BindingFlags fieldFlags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var originalModeField = consoleType.GetField("_originalConsoleMode", fieldFlags);
-            var cursorField = consoleType.GetField("_initialCursorVisibility", fieldFlags);
-            var cancellationField = consoleType.GetField("_inputReadyCancellationTokenSource", fieldFlags);
-            var setCursorVisibility = consoleType.GetMethod("SetCursorVisibility");
-            if (originalModeField?.GetValue(winConsole) is not uint originalMode || cursorField == null ||
-                cancellationField == null || setCursorVisibility == null)
-            {
-                return;
-            }
-
-            if (cursorField.GetValue(winConsole) is { } cursorVisibility)
-            {
-                setCursorVisibility.Invoke(winConsole, [cursorVisibility]);
-            }
-
-            SetConsoleMode(GetStdHandle(StdInputHandle), originalMode);
-            if (cancellationField.GetValue(winConsole) is CancellationTokenSource cancellation)
-            {
-                cancellation.Cancel();
-                cancellation.Dispose();
-                cancellationField.SetValue(winConsole, null);
-            }
-
-            setWinConsole.Invoke(driver, [null]);
-            _screenBufferKept = true;
-        }
-        catch (Exception exception) when (exception is TargetInvocationException or ArgumentException
-                                              or MemberAccessException or InvalidOperationException)
-        {
-            // the driver cleans up itself
-        }
-    }
-
-    /// <summary>
-    ///     Called after the TUI is shut down to show the output screen again. Terminal.Gui's Windows driver activates a
-    ///     new, empty screen buffer when shut down, so the standard output's screen buffer is activated again, unless
-    ///     it's still active (see <see cref="BeforeShutdown" />), as activating it repaints the screen.
+    ///     Called after the TUI is shut down to show the output screen again: in the classic Windows console the standard
+    ///     output's screen buffer is activated again (see <see cref="EnterTui" />). Not in Windows Terminal, where the
+    ///     TUI ran on the alternate screen of the standard output's screen buffer, which is still active: activating a
+    ///     screen buffer makes the pseudo console repaint the screen, which Windows Terminal scrolls into its
+    ///     scrollback, leaving a screen of empty lines above the output each time the TUI was shut down (e.g. Ctrl+O).
     /// </summary>
     public static void LeaveTui()
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() || IsWindowsTerminal)
         {
-            return;
-        }
-
-        if (_screenBufferKept)
-        {
-            _screenBufferKept = false;
             return;
         }
 

@@ -11,7 +11,6 @@ AppDomain.CurrentDomain.UnhandledException += (_, _) =>
     {
         if (TuiApp.Current != null)
         {
-            TerminalScreen.BeforeShutdown();
             TuiApp.Stop();
             TerminalScreen.LeaveTui();
         }
@@ -71,7 +70,6 @@ try
             UiThread.Post(() => mainWindow.ShowUnexpectedError(exception));
             return true;
         });
-        TerminalScreen.BeforeShutdown();
         TuiApp.Stop();
         TerminalScreen.LeaveTui();
 
@@ -133,7 +131,6 @@ finally
     mainWindow.DisposeNavigationContexts();
     if (TuiApp.Current != null)
     {
-        TerminalScreen.BeforeShutdown();
         TuiApp.Stop();
         TerminalScreen.LeaveTui();
     }
