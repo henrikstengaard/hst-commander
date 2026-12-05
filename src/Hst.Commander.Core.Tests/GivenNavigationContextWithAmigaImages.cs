@@ -1423,7 +1423,7 @@ public class GivenNavigationContextWithAmigaImages : IDisposable
         // act
         var entry = (await context.ListEntriesAsync()).Single(listed => listed.Name == "file*1");
 
-        // assert - the Amiga attributes show the protection bits in Amiga volumes, which have no DOS attributes
+        // assert - the Attributes / protection bits column shows the protection bits in Amiga volumes, which have no DOS attributes
         Assert.Equal("-s--rwed", GetText(context, entry, "Amiga.ProtectionBits"));
         Assert.Equal("-s--rwed", GetText(context, entry, "Amiga.Attributes"));
         Assert.Equal(string.Empty, GetText(context, entry, EntryColumns.AttributesId));

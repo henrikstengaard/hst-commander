@@ -4,8 +4,8 @@ namespace Hst.Commander.Plugins.Amiga;
 
 /// <summary>
 /// Columns of the panes added by the Amiga plugin: the protection bits of Amiga entries and of entries with UAE
-/// metadata, and Amiga attributes showing the protection bits inside Amiga volumes and for entries with UAE metadata,
-/// otherwise the regular attributes.
+/// metadata, and Attributes / protection bits showing the protection bits inside Amiga volumes and for entries with UAE
+/// metadata, otherwise the regular attributes.
 /// </summary>
 public static class AmigaEntryColumns
 {
@@ -50,7 +50,7 @@ public static class AmigaEntryColumns
     private sealed class AttributesColumn : IEntryColumn
     {
         public string Id => "Amiga.Attributes";
-        public string Title => "Amiga attributes";
+        public string Title => "Attributes / protection bits";
         public string Header => "Attributes";
         public int Width => 9;
         public bool UsesAmigaMetadata => true;

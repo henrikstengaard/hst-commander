@@ -14,7 +14,7 @@ public interface IEntryColumn
     /// </summary>
     string Id { get; }
 
-    /// <summary>Title of the column in the settings, e.g. "Amiga attributes".</summary>
+    /// <summary>Title of the column in the settings, e.g. "Protection bits".</summary>
     string Title { get; }
 
     /// <summary>Header of the column in the panes, e.g. "Attributes". Defaults to <see cref="Title" />.</summary>
