@@ -133,7 +133,7 @@ All are in `Hst.Commander.Abstractions`; see [`docs/plugin-api.md`](../docs/plug
 | `IIconProvider` | Reads icons from icon files next to entries (e.g. `.info`) |
 | `INavigationMode` | Lays out a directory as icons at positions in the GUI (e.g. Workbench) |
 | `IImageProvider` | Reads the images of a file for the viewer (F3) |
-| `IEntryColumn` | A column the user can add to the panes in the settings (e.g. the Amiga protection bits), with its text and comparison for each entry and an `IEntryColumnContext` giving Amiga/UAE metadata and the regular attributes |
+| `IEntryColumn` | A column the user can add to the panes in the settings (e.g. the Amiga protection bits), with its text and comparison for each entry, a header that can change with the location and an `IEntryColumnContext` giving Amiga/UAE metadata and the regular attributes |
 | `IPropertiesTabProvider` | Adds tabs to the properties dialog of an entry with a text that can be added, edited and deleted (`PropertiesTab`, e.g. the Amiga comment and tooltypes), saved when the user clicks Save |
 | `ITheme` | A theme: colors (`ThemeColors`), the buttons of the bottom area (`ButtonPanel` of columns of `PanelButton`s running `CommanderActions`) optional parent buttons beside the panes and an optional GUI font |
 | `ICustomizableButtonPanel` | A theme whose buttons the user changes in a settings tab with the button editor; the plugin saves the layout |

@@ -1430,6 +1430,40 @@ public class GivenNavigationContextWithAmigaImages : IDisposable
     }
 
     [Theory]
+    [InlineData("disk.adf")]
+    [InlineData("special_chars.lha")]
+    [InlineData("special_chars.lzx")]
+    public async Task When_AttributesColumnIsShownInAmigaVolume_Then_HeaderIsProtectionWithinTheColumnWidth(
+        string name)
+    {
+        // arrange
+        if (name == "disk.adf")
+        {
+            await CreateAdfWithItemAsync(Path.Combine(_rootPath, name));
+        }
+        else
+        {
+            File.Copy(ArchiveTestData.GetPath(name), Path.Combine(_rootPath, name));
+        }
+
+        using var context = new NavigationContext(_rootPath) { Columns = EntryColumns.Resolve(AmigaColumnIds) };
+        var column = Assert.Single(context.Columns, listed => listed.Id == "Amiga.Attributes");
+        var sort = new EntrySort(column.Id);
+        await context.ListEntriesAsync();
+        var localHeader = sort.GetHeader(column, context.ColumnContext);
+
+        // act
+        await OpenAsync(context, name);
+        await context.ListEntriesAsync();
+        var amigaHeader = sort.GetHeader(column, context.ColumnContext);
+
+        // assert - the header fits the column, which keeps its width
+        Assert.Equal("Attributes ▲", localHeader);
+        Assert.Equal("Protection ▲", amigaHeader);
+        Assert.True(amigaHeader.Length <= EntryColumns.GetWidth(column));
+    }
+
+    [Theory]
     [InlineData(UaeMetadataFormat.UaeFsDb)]
     [InlineData(UaeMetadataFormat.UaeMetafile)]
     public async Task When_AmigaColumnsAreShownForLocalEntries_Then_UaeMetadataOrRegularAttributesAreShown(

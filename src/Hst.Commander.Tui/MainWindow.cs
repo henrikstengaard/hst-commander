@@ -2588,7 +2588,7 @@ public sealed class MainWindow : Window
         var headers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < columns.Count; index++)
         {
-            var header = context.Sort.GetHeader(columns[index]);
+            var header = context.Sort.GetHeader(columns[index], context.ColumnContext);
             table.Columns.Add(headers.Add(header) ? header : $"{header} {index + 1}", typeof(string));
         }
 
