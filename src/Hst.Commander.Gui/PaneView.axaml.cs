@@ -1238,7 +1238,7 @@ public partial class PaneView : UserControl
         var sort = NavigationContext.Sort;
         for (var index = 0; index < _columns.Count && index < _headerTexts.Count; index++)
         {
-            _headerTexts[index].Text = sort.GetHeader(_columns[index]);
+            _headerTexts[index].Text = sort.GetHeader(_columns[index], NavigationContext.ColumnContext);
         }
     }
 

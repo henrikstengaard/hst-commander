@@ -19,14 +19,31 @@ public sealed record EntrySort(string Column = EntryColumns.NameId, bool Descend
     public EntrySort Toggle(string column) =>
         column == Column ? this with { Descending = !Descending } : new EntrySort(column);
 
-    /// <summary>Header of a column, with an arrow when the entries are sorted by it, e.g. "Size ▼".</summary>
-    public string GetHeader(IEntryColumn column)
+    /// <summary>
+    ///     Header of a column for the location of a pane (<see cref="IEntryColumn.GetHeader" />), with an arrow when
+    ///     the entries are sorted by it, e.g. "Size ▼". A plugin column failing to give one has its
+    ///     <see cref="IEntryColumn.Header" />.
+    /// </summary>
+    public string GetHeader(IEntryColumn column, IEntryColumnContext? context = null)
     {
         ArgumentNullException.ThrowIfNull(column);
 
+        var header = GetColumnHeader(column, context ?? new EntryColumnContext());
         return column.Id == Column
-            ? $"{column.Header} {(Descending ? SearchResultSort.DescendingArrow : SearchResultSort.AscendingArrow)}"
-            : column.Header;
+            ? $"{header} {(Descending ? SearchResultSort.DescendingArrow : SearchResultSort.AscendingArrow)}"
+            : header;
+    }
+
+    private static string GetColumnHeader(IEntryColumn column, IEntryColumnContext context)
+    {
+        try
+        {
+            return column.GetHeader(context);
+        }
+        catch (Exception)
+        {
+            return column.Header;
+        }
     }
 
     /// <summary>

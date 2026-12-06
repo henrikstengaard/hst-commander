@@ -14,11 +14,19 @@ public interface IEntryColumn
     /// </summary>
     string Id { get; }
 
-    /// <summary>Title of the column in the settings, e.g. "Amiga attributes".</summary>
+    /// <summary>Title of the column in the settings, e.g. "Protection bits".</summary>
     string Title { get; }
 
     /// <summary>Header of the column in the panes, e.g. "Attributes". Defaults to <see cref="Title" />.</summary>
     string Header => Title;
+
+    /// <summary>
+    /// Header of the column in a pane showing a location, e.g. "Protection" inside Amiga volumes. Called after listing
+    /// the location, on the UI thread. Defaults to <see cref="Header" />. The column's width doesn't change with the
+    /// location, so keep the header within <see cref="Width" />, or two characters less than the width of
+    /// <see cref="Header" />, leaving room for the sort arrow.
+    /// </summary>
+    string GetHeader(IEntryColumnContext context) => Header;
 
     /// <summary>
     /// Width of the column's texts in characters, e.g. 8 for "hsparwed"; the column is made wide enough for its header

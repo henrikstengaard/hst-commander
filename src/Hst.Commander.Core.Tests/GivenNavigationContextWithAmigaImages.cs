@@ -1423,10 +1423,44 @@ public class GivenNavigationContextWithAmigaImages : IDisposable
         // act
         var entry = (await context.ListEntriesAsync()).Single(listed => listed.Name == "file*1");
 
-        // assert - the Amiga attributes show the protection bits in Amiga volumes, which have no DOS attributes
+        // assert - the Attributes / protection bits column shows the protection bits in Amiga volumes, which have no DOS attributes
         Assert.Equal("-s--rwed", GetText(context, entry, "Amiga.ProtectionBits"));
         Assert.Equal("-s--rwed", GetText(context, entry, "Amiga.Attributes"));
         Assert.Equal(string.Empty, GetText(context, entry, EntryColumns.AttributesId));
+    }
+
+    [Theory]
+    [InlineData("disk.adf")]
+    [InlineData("special_chars.lha")]
+    [InlineData("special_chars.lzx")]
+    public async Task When_AttributesColumnIsShownInAmigaVolume_Then_HeaderIsProtectionWithinTheColumnWidth(
+        string name)
+    {
+        // arrange
+        if (name == "disk.adf")
+        {
+            await CreateAdfWithItemAsync(Path.Combine(_rootPath, name));
+        }
+        else
+        {
+            File.Copy(ArchiveTestData.GetPath(name), Path.Combine(_rootPath, name));
+        }
+
+        using var context = new NavigationContext(_rootPath) { Columns = EntryColumns.Resolve(AmigaColumnIds) };
+        var column = Assert.Single(context.Columns, listed => listed.Id == "Amiga.Attributes");
+        var sort = new EntrySort(column.Id);
+        await context.ListEntriesAsync();
+        var localHeader = sort.GetHeader(column, context.ColumnContext);
+
+        // act
+        await OpenAsync(context, name);
+        await context.ListEntriesAsync();
+        var amigaHeader = sort.GetHeader(column, context.ColumnContext);
+
+        // assert - the header fits the column, which keeps its width
+        Assert.Equal("Attributes ▲", localHeader);
+        Assert.Equal("Protection ▲", amigaHeader);
+        Assert.True(amigaHeader.Length <= EntryColumns.GetWidth(column));
     }
 
     [Theory]
