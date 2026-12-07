@@ -29,8 +29,9 @@ public sealed record PaneDropRequest(
 ///     their files, entries in images and other volumes as Windows virtual files or macOS file promises read when
 ///     they are dropped, and entries dragged from either pane or another application are dropped in the current
 ///     location or on a directory. Marking with the mouse is handled here too, as it shares the left button with
-///     dragging: Ctrl+click (Cmd+click on macOS) toggles a mark, and in a selection mode where a click marks (e.g. Directory Opus 4) a click
-///     and dragging over entries mark them instead of dragging them.
+///     dragging: Ctrl+click (Cmd+click on macOS) toggles a mark, Shift+click marks the entries from the current entry to
+///     the one clicked, and in a selection mode where a click marks (e.g. Directory Opus 4) a click and dragging over
+///     entries mark them instead of dragging them.
 /// </summary>
 public partial class PaneView
 {
@@ -100,7 +101,15 @@ public partial class PaneView
             return;
         }
 
-        if (SelectionMode.ClickMarks || e.KeyModifiers.HasFlag(MarkModifier))
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            RangeMarkPressed(e, item);
+            if (SelectionMode.ClickMarks)
+            {
+                return;
+            }
+        }
+        else if (SelectionMode.ClickMarks || e.KeyModifiers.HasFlag(MarkModifier))
         {
             MarkPressed(e, item);
             return;
@@ -154,6 +163,38 @@ public partial class PaneView
             _activatedByPress = true;
             _ = ActivateSelectedEntryAsync();
         }
+    }
+
+    /// <summary>
+    ///     Marks the entries from the current entry to an entry pressed with Shift, both included, in either selection
+    ///     mode, making it the current entry. The press is handled, so the list doesn't select by itself; in the standard
+    ///     selection mode the marked entries can still be dragged from it.
+    /// </summary>
+    private void RangeMarkPressed(PointerPressedEventArgs e, EntryItem item)
+    {
+        e.Handled = true;
+        var items = EntriesList.ItemsSource as IReadOnlyList<EntryItem> ?? [];
+        var index = IndexOf(items, item);
+        if (index < 0)
+        {
+            return;
+        }
+
+        var from = EntriesList.SelectedIndex >= 0 ? EntriesList.SelectedIndex : index;
+        EntriesList.SelectedItem = item;
+        FocusEntries();
+        var entries = items.Select(entryItem => entryItem.Entry).ToList();
+        var changed = new HashSet<IEntry>(NavigationContext.MarkRange(entries, from, index),
+            ReferenceEqualityComparer.Instance);
+        foreach (var entryItem in items)
+        {
+            if (changed.Contains(entryItem.Entry))
+            {
+                entryItem.IsMarked = true;
+            }
+        }
+
+        UpdateSummary();
     }
 
     private static int IndexOf(IReadOnlyList<EntryItem> items, EntryItem item)

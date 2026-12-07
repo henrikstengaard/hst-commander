@@ -914,6 +914,7 @@ public sealed class MainWindow : Window
         pane.TableView.MousePressed += (_, _) => StopQuickSearch(pane);
         pane.TableView.MarkPressed += (_, row) => StartMarking(pane, row);
         pane.TableView.MarkDragged += (_, row) => DragMarking(pane, row);
+        pane.TableView.RangeMarkPressed += (_, range) => MarkRange(pane, range.From, range.To);
         pane.TableView.KeyDown += (_, key) =>
         {
             if (pane.QuickSearch.IsActive && HandleQuickSearchKey(pane, key))
@@ -2908,6 +2909,18 @@ public sealed class MainWindow : Window
             return;
         }
 
+        UpdateMarkedSummary(pane);
+        pane.TableView.SetNeedsDraw();
+    }
+
+    /// <summary>
+    ///     Marks the rows from the cursor's row to the row clicked with Shift (see
+    ///     <see cref="EntryTableView.RangeMarkPressed" />).
+    /// </summary>
+    private static void MarkRange(Pane pane, int from, int to)
+    {
+        pane.MarkDrag = null;
+        pane.NavigationContext.MarkRange(pane.Entries, from, to);
         UpdateMarkedSummary(pane);
         pane.TableView.SetNeedsDraw();
     }

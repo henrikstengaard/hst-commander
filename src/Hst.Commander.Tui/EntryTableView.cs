@@ -37,6 +37,12 @@ public sealed class EntryTableView : CursorTableView
     public event EventHandler<int>? MarkDragged;
 
     /// <summary>
+    ///     Raised when the left mouse button is pressed on a row with Shift to mark the rows from the cursor's row before
+    ///     the press to the row pressed, both included. The row pressed is the cursor's row already.
+    /// </summary>
+    public event EventHandler<(int From, int To)>? RangeMarkPressed;
+
+    /// <summary>
     ///     True when a left click toggles the mark of a row and dragging marks the rows passed (the selection mode
     ///     <see cref="Hst.Commander.Abstractions.PaneSelectionMode.ClickMarks" />, e.g. Directory Opus 4), false when
     ///     Ctrl+click toggles it.
@@ -93,7 +99,8 @@ public sealed class EntryTableView : CursorTableView
     ///     Marks with the mouse (see docs/file-operations.md, Marking with the mouse): pressing the left button on a row
     ///     with Ctrl, or without it with <see cref="ClickMarks" />, moves the cursor there and raises
     ///     <see cref="MarkPressed" />; with <see cref="ClickMarks" /> the mouse is grabbed until the button is released, so
-    ///     moving above or below the rows shown scrolls, and each move raises <see cref="MarkDragged" />. The click
+    ///     moving above or below the rows shown scrolls, and each move raises <see cref="MarkDragged" />. With Shift, in
+    ///     either selection mode, it raises <see cref="RangeMarkPressed" /> from the cursor's row instead. The click
     ///     following the press is handled too, so the table doesn't also select. Double-clicks are left to the table,
     ///     which activates the row.
     /// </summary>
@@ -127,7 +134,8 @@ public sealed class EntryTableView : CursorTableView
             }
         }
 
-        var isMarkClick = ClickMarks || flags.HasFlag(MouseFlags.Ctrl);
+        var isRangeClick = flags.HasFlag(MouseFlags.Shift);
+        var isMarkClick = ClickMarks || isRangeClick || flags.HasFlag(MouseFlags.Ctrl);
         if (flags.HasFlag(MouseFlags.LeftButtonClicked) && isMarkClick &&
             ScreenToCell(mouseEvent.Position ?? System.Drawing.Point.Empty, out int? _) != null)
         {
@@ -142,6 +150,14 @@ public sealed class EntryTableView : CursorTableView
         }
 
         SetFocus();
+        if (isRangeClick)
+        {
+            var from = SelectedRow;
+            SelectedRow = cell.Y;
+            RangeMarkPressed?.Invoke(this, (from, cell.Y));
+            return true;
+        }
+
         SelectedRow = cell.Y;
         _marking = true;
         if (ClickMarks)

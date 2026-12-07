@@ -547,6 +547,34 @@ public sealed class NavigationContext : IDisposable
     }
 
     /// <summary>
+    ///     Marks the entries from one index of the pane's entries (in the order shown) to another, both included and in
+    ///     either order (clamped to the entries), e.g. with Shift+click from the current entry to the entry clicked.
+    ///     Entries already marked stay marked and ".." isn't marked. Returns the entries marked now, so the front-ends
+    ///     only update those.
+    /// </summary>
+    public IReadOnlyList<IEntry> MarkRange(IReadOnlyList<IEntry> entries, int from, int to)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        if (entries.Count == 0)
+        {
+            return [];
+        }
+
+        from = Math.Clamp(from, 0, entries.Count - 1);
+        to = Math.Clamp(to, 0, entries.Count - 1);
+        var changed = new List<IEntry>();
+        for (var i = Math.Min(from, to); i <= Math.Max(from, to); i++)
+        {
+            if (SetMark(entries[i], true))
+            {
+                changed.Add(entries[i]);
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
     ///     Calculates the size of a directory in the current location in the background, when Space marks it. Until it
     ///     completes <see cref="FormatEntrySize" /> shows <see cref="SizeFormatter.CalculatingSize" />, so front-ends
     ///     redraw the row right after calling it, and afterwards the calculated size, also counted in

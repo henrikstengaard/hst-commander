@@ -140,4 +140,36 @@ public class GivenMarkDrag
         Assert.False(navigationContext.SetMark(new TestEntry(Paths.Parent, EntryType.Container), true));
         Assert.Empty(navigationContext.MarkedEntries);
     }
+
+    [Fact]
+    public async Task When_MarkingRangeUpwards_Then_EntriesBetweenAreMarkedAndMarkedOnesStay()
+    {
+        // arrange
+        var (navigationContext, entries) = await CreateAsync();
+        using var _ = navigationContext;
+        navigationContext.ToggleMark(entries[2]);
+
+        // act
+        var changed = navigationContext.MarkRange(entries, 3, 1);
+
+        // assert
+        Assert.Equal(["b.txt", "d.txt"], changed.Select(entry => entry.Name));
+        Assert.Equal(["b.txt", "c.txt", "d.txt"], MarkedNames(navigationContext));
+    }
+
+    [Fact]
+    public async Task When_MarkingRangeOverParentAndBeyondEntries_Then_ParentIsNotMarkedAndIndexesAreClamped()
+    {
+        // arrange
+        var (navigationContext, entries) = await CreateAsync();
+        using var _ = navigationContext;
+        IReadOnlyList<IEntry> withParent = [new TestEntry(Paths.Parent, EntryType.Container), ..entries];
+
+        // act
+        navigationContext.MarkRange(withParent, -1, 2);
+
+        // assert
+        Assert.Equal(["a.txt", "b.txt"], MarkedNames(navigationContext));
+        Assert.Empty(navigationContext.MarkRange([], 0, 3));
+    }
 }
