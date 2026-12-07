@@ -23,12 +23,51 @@ public sealed class EntryTableView : CursorTableView
     /// <summary>Raised when a mouse button is pressed or clicked in the table, e.g. to stop the quick search.</summary>
     public event EventHandler? MousePressed;
 
+    /// <summary>
+    ///     Raised when the left mouse button is pressed on a row to toggle its mark: with Ctrl, or without it when
+    ///     <see cref="ClickMarks" /> is true (then <see cref="MarkDragged" /> follows while the button is held down). The
+    ///     row is the cursor's row already.
+    /// </summary>
+    public event EventHandler<int>? MarkPressed;
+
+    /// <summary>
+    ///     Raised while the left button pressed with <see cref="ClickMarks" /> is held down and the mouse moves: the row
+    ///     under the mouse, scrolled into view one row at a time above or below the rows shown.
+    /// </summary>
+    public event EventHandler<int>? MarkDragged;
+
+    /// <summary>
+    ///     True when a left click toggles the mark of a row and dragging marks the rows passed (the selection mode
+    ///     <see cref="Hst.Commander.Abstractions.PaneSelectionMode.ClickMarks" />, e.g. Directory Opus 4), false when
+    ///     Ctrl+click toggles it.
+    /// </summary>
+    public bool ClickMarks
+    {
+        get => _clickMarks;
+        set
+        {
+            _clickMarks = value;
+            // moves with the button down are reported while marking
+            MousePositionTracking = value;
+        }
+    }
+
+    private bool _clickMarks;
+
+    /// <summary>True from pressing on a row to mark it until the button is released.</summary>
+    private bool _marking;
+
     protected override bool OnMouseEvent(Mouse mouseEvent)
     {
         if (mouseEvent.Flags.HasFlag(MouseFlags.LeftButtonPressed) || mouseEvent.Flags.HasFlag(MouseFlags.LeftButtonClicked) ||
             mouseEvent.Flags.HasFlag(MouseFlags.RightButtonPressed) || mouseEvent.Flags.HasFlag(MouseFlags.RightButtonClicked))
         {
             MousePressed?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (HandleMarking(mouseEvent))
+        {
+            return true;
         }
 
         if (mouseEvent.Flags.HasFlag(MouseFlags.LeftButtonClicked) && Table != null &&
@@ -48,6 +87,89 @@ public sealed class EntryTableView : CursorTableView
         var cell = ScreenToCell(position.X, position.Y);
         RightClicked?.Invoke(this, (cell?.Y, mouseEvent.ScreenPosition));
         return true;
+    }
+
+    /// <summary>
+    ///     Marks with the mouse (see docs/file-operations.md, Marking with the mouse): pressing the left button on a row
+    ///     with Ctrl, or without it with <see cref="ClickMarks" />, moves the cursor there and raises
+    ///     <see cref="MarkPressed" />; with <see cref="ClickMarks" /> the mouse is grabbed until the button is released, so
+    ///     moving above or below the rows shown scrolls, and each move raises <see cref="MarkDragged" />. The click
+    ///     following the press is handled too, so the table doesn't also select. Double-clicks are left to the table,
+    ///     which activates the row.
+    /// </summary>
+    private bool HandleMarking(Mouse mouseEvent)
+    {
+        var flags = mouseEvent.Flags;
+        if (_marking)
+        {
+            if (flags.HasFlag(MouseFlags.LeftButtonReleased))
+            {
+                _marking = false;
+                if (TuiApp.App.Mouse.IsGrabbed(this))
+                {
+                    TuiApp.App.Mouse.UngrabMouse();
+                }
+
+                return true;
+            }
+
+            if (flags.HasFlag(MouseFlags.LeftButtonPressed) && ClickMarks)
+            {
+                var row = GetDragRow(mouseEvent.Position ?? System.Drawing.Point.Empty);
+                if (row >= 0)
+                {
+                    SelectedRow = row;
+                    EnsureSelectedCellIsVisible();
+                    MarkDragged?.Invoke(this, row);
+                }
+
+                return true;
+            }
+        }
+
+        var isMarkClick = ClickMarks || flags.HasFlag(MouseFlags.Ctrl);
+        if (flags.HasFlag(MouseFlags.LeftButtonClicked) && isMarkClick &&
+            ScreenToCell(mouseEvent.Position ?? System.Drawing.Point.Empty, out int? _) != null)
+        {
+            return true;
+        }
+
+        if (!flags.HasFlag(MouseFlags.LeftButtonPressed) || !isMarkClick || Table == null ||
+            ScreenToCell(mouseEvent.Position ?? System.Drawing.Point.Empty, out int? _) is not { } cell ||
+            cell.Y < 0 || cell.Y >= Table.Rows)
+        {
+            return false;
+        }
+
+        SetFocus();
+        SelectedRow = cell.Y;
+        _marking = true;
+        if (ClickMarks)
+        {
+            TuiApp.App.Mouse.GrabMouse(this);
+        }
+
+        MarkPressed?.Invoke(this, cell.Y);
+        return true;
+    }
+
+    /// <summary>
+    ///     Row under the mouse while marking: the row above or below the rows shown when the mouse is above or below them
+    ///     (so marking scrolls one row at a time), -1 without rows.
+    /// </summary>
+    private int GetDragRow(System.Drawing.Point position)
+    {
+        if (Table == null || Table.Rows == 0)
+        {
+            return -1;
+        }
+
+        var row = position.Y < HeaderHeight
+            ? RowOffset - 1
+            : position.Y >= Viewport.Height
+                ? RowOffset + VisibleRows
+                : RowOffset + position.Y - HeaderHeight;
+        return Math.Clamp(row, 0, Table.Rows - 1);
     }
 
     public IReadOnlyList<int> ColumnWidths { get; set; } = [];

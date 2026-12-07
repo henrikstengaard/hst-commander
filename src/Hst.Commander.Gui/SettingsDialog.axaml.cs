@@ -94,6 +94,14 @@ public partial class SettingsDialog : Window
             Math.Max(0, EnterFileActions.All.ToList().IndexOf(settings.EnterFileAction));
         TemporaryCopyLimitUpDown.Value = settings.TemporaryCopyLimit;
         DetectVolumeFilesCheckBox.IsChecked = settings.DetectVolumeFiles;
+        SelectionModeComboBox.ItemsSource = _selectionModes.Select(mode => mode.Name).ToList();
+        SelectionModeComboBox.SelectionChanged += (_, _) =>
+            SelectionModeHelp.Text = OperatingSystem.IsMacOS()
+                // the GUI marks with Cmd+click on macOS (PaneView.MarkModifier)
+                ? (SelectedSelectionMode.Description ?? string.Empty).Replace("Ctrl+click", "Cmd+click")
+                : SelectedSelectionMode.Description ?? string.Empty;
+        SelectionModeComboBox.SelectedIndex =
+            Math.Max(0, _selectionModes.ToList().IndexOf(PaneSelectionModes.Find(settings.SelectionMode)));
         _leftColumns = new ColumnListEditor(settings.LeftColumns);
         _rightColumns = new ColumnListEditor(settings.RightColumns);
         ColumnsPaneComboBox.ItemsSource = new[] { "Left", "Right" };
@@ -156,6 +164,7 @@ public partial class SettingsDialog : Window
                     StartMaximized = StartMaximizedCheckBox.IsChecked == true,
                     EnterFileAction = SelectedEnterFileAction,
                     DetectVolumeFiles = DetectVolumeFilesCheckBox.IsChecked == true,
+                    SelectionMode = SelectedSelectionMode.Id,
                     UaeMetadata = SelectedUaeMetadata,
                     LeftColumns = GetColumnIds(_leftColumns, settings.LeftColumns),
                     RightColumns = GetColumnIds(_rightColumns, settings.RightColumns),
@@ -285,6 +294,12 @@ public partial class SettingsDialog : Window
 
     private VolumeProviderKeys SelectedVolumeProviderKeys =>
         VolumeProviderKeyBindings.All[Math.Max(0, VolumeProviderKeysComboBox.SelectedIndex)];
+
+    /// <summary>Selection modes of the panes listed (see <see cref="PaneSelectionModes" />).</summary>
+    private readonly IReadOnlyList<PaneSelectionMode> _selectionModes = PaneSelectionModes.All;
+
+    private PaneSelectionMode SelectedSelectionMode =>
+        _selectionModes[Math.Max(0, SelectionModeComboBox.SelectedIndex)];
 
     private EnterFileAction SelectedEnterFileAction =>
         EnterFileActions.All[Math.Max(0, EnterFileActionComboBox.SelectedIndex)];

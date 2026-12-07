@@ -14,7 +14,10 @@ public sealed class SettingsDialog : TuiDialog
 {
     private const int DefaultWidth = 64;
     // the tabs have a bottom border
-    private const int DefaultHeight = 21;
+    private const int DefaultHeight = 23;
+
+    /// <summary>Id of the field choosing the colors, e.g. to find it in tests among the other choice fields.</summary>
+    public const string ColorModeFieldId = "ColorMode";
 
     private readonly IReadOnlyList<ThemeChoice> _themes = Themes.SortedByName;
     private readonly Tabs _tabView;
@@ -31,6 +34,8 @@ public sealed class SettingsDialog : TuiDialog
     private readonly OptionSelector _enterFileActionRadioGroup;
     private readonly TextField _temporaryCopyLimitField;
     private readonly CheckBox _detectVolumeFilesCheckBox;
+    private readonly IReadOnlyList<PaneSelectionMode> _selectionModes = PaneSelectionModes.All;
+    private readonly ChoiceField _selectionModeField;
     private readonly ColumnListEditor _leftColumns;
     private readonly ColumnListEditor _rightColumns;
     private readonly OptionSelector _columnsPaneSelector;
@@ -60,6 +65,7 @@ public sealed class SettingsDialog : TuiDialog
         _colorModeField = new ChoiceField(ColorModes.Select(TuiColors.GetName).ToArray(),
             Math.Max(0, Array.IndexOf(ColorModes, settings.ColorMode)))
         {
+            Id = ColorModeFieldId,
             X = 16,
             Y = Pos.AnchorEnd(5),
             Width = Dim.Fill(1)
@@ -121,6 +127,20 @@ public sealed class SettingsDialog : TuiDialog
             Text = "Detect images and archives (>)",
             Value = settings.DetectVolumeFiles ? CheckState.Checked : CheckState.UnChecked
         };
+
+        // how the mouse marks entries, with the description of the chosen mode below
+        var selectionModeLabel = new Label { X = 1, Y = 12, Text = "Mouse:" };
+        _selectionModeField = new ChoiceField(_selectionModes.Select(mode => mode.Name).ToArray(),
+            Math.Max(0, _selectionModes.ToList().IndexOf(PaneSelectionModes.Find(settings.SelectionMode))))
+        {
+            X = 16,
+            Y = 12,
+            Width = Dim.Fill(1)
+        };
+        var selectionModeHelp = new Label { X = 16, Y = 13, Width = Dim.Fill(1) };
+        _selectionModeField.SelectedIndexChanged += (_, _) =>
+            selectionModeHelp.Text = SelectedSelectionMode.Description ?? string.Empty;
+        selectionModeHelp.Text = SelectedSelectionMode.Description ?? string.Empty;
 
         // columns of the left and right pane, each edited in its own list
         _leftColumns = new ColumnListEditor(settings.LeftColumns);
@@ -212,7 +232,8 @@ public sealed class SettingsDialog : TuiDialog
             _colorModeHelp, themesHelp));
         tabView.Add(CreateTab("Panes", volumeProviderKeysLabel, _volumeProviderKeysRadioGroup,
             enterFileActionLabel, _enterFileActionRadioGroup, temporaryCopyLimitLabel, _temporaryCopyLimitField,
-            temporaryCopyLimitHelp, detectVolumeFilesLabel, _detectVolumeFilesCheckBox));
+            temporaryCopyLimitHelp, detectVolumeFilesLabel, _detectVolumeFilesCheckBox, selectionModeLabel,
+            _selectionModeField, selectionModeHelp));
         tabView.Add(CreateTab("Columns", columnsPaneLabel, _columnsPaneSelector, columnsLabel, _columnList,
             columnsHelp, showColumnButton, moveUpButton, moveDownButton, resetColumnsButton));
         tabView.Add(CreateTab("Copying", uaeMetadataLabel, _uaeMetadataRadioGroup));
@@ -250,6 +271,7 @@ public sealed class SettingsDialog : TuiDialog
                     ColorMode = SelectedColorMode,
                     EnterFileAction = SelectedEnterFileAction,
                     DetectVolumeFiles = _detectVolumeFilesCheckBox.Value == CheckState.Checked,
+                    SelectionMode = SelectedSelectionMode.Id,
                     UaeMetadata = SelectedUaeMetadata,
                     LeftColumns = GetColumnIds(_leftColumns, _settings.LeftColumns),
                     RightColumns = GetColumnIds(_rightColumns, _settings.RightColumns),
@@ -298,6 +320,9 @@ public sealed class SettingsDialog : TuiDialog
 
     private VolumeProviderKeys SelectedVolumeProviderKeys =>
         VolumeProviderKeyBindings.All[Math.Max(0, (_volumeProviderKeysRadioGroup.Value ?? 0))];
+
+    private PaneSelectionMode SelectedSelectionMode =>
+        _selectionModes[Math.Max(0, _selectionModeField.SelectedIndex)];
 
     private EnterFileAction SelectedEnterFileAction =>
         EnterFileActions.All[Math.Max(0, (_enterFileActionRadioGroup.Value ?? 0))];

@@ -531,6 +531,22 @@ public sealed class NavigationContext : IDisposable
     }
 
     /// <summary>
+    ///     Marks or unmarks an entry, e.g. while dragging over entries with the mouse (<see cref="MarkDrag" />). The
+    ///     parent entry ".." can't be marked. Returns true when the mark changed.
+    /// </summary>
+    public bool SetMark(IEntry entry, bool marked)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (IsMarked(entry) == marked || (marked && entry.Name.Equals(Paths.Parent, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        ToggleMark(entry);
+        return true;
+    }
+
+    /// <summary>
     ///     Calculates the size of a directory in the current location in the background, when Space marks it. Until it
     ///     completes <see cref="FormatEntrySize" /> shows <see cref="SizeFormatter.CalculatingSize" />, so front-ends
     ///     redraw the row right after calling it, and afterwards the calculated size, also counted in

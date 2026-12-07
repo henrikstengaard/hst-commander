@@ -143,6 +143,7 @@ public sealed class MainWindow : Window
         ApplyTheme(theme);
         ApplyVolumeProviderKeys(settings.EffectiveVolumeProviderKeys);
         ApplyEnterFileAction(settings.EnterFileAction);
+        ApplySelectionMode(settings.SelectionMode);
         _leftPane.NavigationContext.DetectVolumeFiles = settings.DetectVolumeFiles;
         _rightPane.NavigationContext.DetectVolumeFiles = settings.DetectVolumeFiles;
         ApplyUaeMetadata(settings.UaeMetadata);
@@ -472,6 +473,17 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>
+    ///     Applies the selection mode of the settings (see <see cref="PaneSelectionModes" />): whether a click marks
+    ///     entries and dragging marks more, or Ctrl+click marks.
+    /// </summary>
+    private void ApplySelectionMode(string? id)
+    {
+        var clickMarks = PaneSelectionModes.Find(id).ClickMarks;
+        _leftPane.TableView.ClickMarks = clickMarks;
+        _rightPane.TableView.ClickMarks = clickMarks;
+    }
+
+    /// <summary>
     ///     Sets whether both panes detect which listed files can be opened as volumes, listing them again when it
     ///     changes, so the markers are shown or removed.
     /// </summary>
@@ -764,6 +776,7 @@ public sealed class MainWindow : Window
         ApplyVolumeProviderKeys(result.EffectiveVolumeProviderKeys);
         ApplyEnterFileAction(result.EnterFileAction);
         ApplyDetectVolumeFiles(result.DetectVolumeFiles);
+        ApplySelectionMode(result.SelectionMode);
         var uaeMetadataChanged = result.UaeMetadata != settings.UaeMetadata;
         ApplyUaeMetadata(result.UaeMetadata);
         ApplyColumns(_leftPane, result.LeftColumns, uaeMetadataChanged);
@@ -899,6 +912,8 @@ public sealed class MainWindow : Window
         pane.TableView.RightClicked += (_, click) => ShowEntryMenu(pane, click.Row, click.ScreenPosition);
         pane.TableView.HeaderClicked += (_, column) => SortPane(pane, column);
         pane.TableView.MousePressed += (_, _) => StopQuickSearch(pane);
+        pane.TableView.MarkPressed += (_, row) => StartMarking(pane, row);
+        pane.TableView.MarkDragged += (_, row) => DragMarking(pane, row);
         pane.TableView.KeyDown += (_, key) =>
         {
             if (pane.QuickSearch.IsActive && HandleQuickSearchKey(pane, key))
@@ -2848,9 +2863,53 @@ public sealed class MainWindow : Window
             CalculateDirectorySize(pane, entry);
         }
 
+        UpdateMarkedSummary(pane);
+        MoveSelection(pane, offset);
+    }
+
+    /// <summary>Shows the summary of the marked entries above the pane after marks changed.</summary>
+    private static void UpdateMarkedSummary(Pane pane)
+    {
         pane.PathPanel.Summary = pane.NavigationContext.MarkedSummary;
         pane.PathPanel.SetNeedsDraw();
-        MoveSelection(pane, offset);
+    }
+
+    /// <summary>
+    ///     Toggles the mark of a row pressed with the mouse (see <see cref="EntryTableView.MarkPressed" />): Ctrl+click,
+    ///     or a click in a selection mode where a click marks, which then marks the rows passed while dragging with the
+    ///     same mark (<see cref="MarkDrag" />).
+    /// </summary>
+    private static void StartMarking(Pane pane, int row)
+    {
+        pane.MarkDrag = null;
+        if (row < 0 || row >= pane.Entries.Count)
+        {
+            return;
+        }
+
+        if (pane.TableView.ClickMarks)
+        {
+            pane.MarkDrag = MarkDrag.Start(pane.NavigationContext, pane.Entries, row);
+        }
+        else
+        {
+            pane.NavigationContext.ToggleMark(pane.Entries[row]);
+        }
+
+        UpdateMarkedSummary(pane);
+        pane.TableView.SetNeedsDraw();
+    }
+
+    /// <summary>Marks or unmarks the rows passed while dragging with the left button (see <see cref="StartMarking" />).</summary>
+    private static void DragMarking(Pane pane, int row)
+    {
+        if (pane.MarkDrag is not { } markDrag || markDrag.MoveTo(row).Count == 0)
+        {
+            return;
+        }
+
+        UpdateMarkedSummary(pane);
+        pane.TableView.SetNeedsDraw();
     }
 
     /// <summary>
@@ -3010,6 +3069,9 @@ public sealed class MainWindow : Window
         public ListingProgressView Progress { get; } = progress;
         public IReadOnlyList<IEntry> Entries { get; set; } = [];
         public DataTable? DataTable { get; set; }
+
+        /// <summary>Marking with the mouse while the left button is held down, null otherwise.</summary>
+        public MarkDrag? MarkDrag { get; set; }
 
         /// <summary>Ids of the columns from the settings, null for the default (see <see cref="EntryColumns.Resolve" />).</summary>
         public IReadOnlyList<string>? ColumnIds { get; set; }

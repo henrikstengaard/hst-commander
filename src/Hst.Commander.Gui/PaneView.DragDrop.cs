@@ -28,7 +28,9 @@ public sealed record PaneDropRequest(
 ///     Drag and drop of the list and thumbnail navigation modes (see docs/gui.md): local entries are dragged out as
 ///     their files, entries in images and other volumes as Windows virtual files or macOS file promises read when
 ///     they are dropped, and entries dragged from either pane or another application are dropped in the current
-///     location or on a directory.
+///     location or on a directory. Marking with the mouse is handled here too, as it shares the left button with
+///     dragging: Ctrl+click (Cmd+click on macOS) toggles a mark, and in a selection mode where a click marks (e.g. Directory Opus 4) a click
+///     and dragging over entries mark them instead of dragging them.
 /// </summary>
 public partial class PaneView
 {
@@ -52,8 +54,32 @@ public partial class PaneView
     private Point _dragStart;
     private ListBoxItem? _dropTargetContainer;
 
+    /// <summary>Marking the entries passed while the left button is held down, null otherwise.</summary>
+    private MarkDrag? _markDrag;
+
+    /// <summary>The rows of the entries <see cref="_markDrag" /> marks, in the order shown.</summary>
+    private IReadOnlyList<EntryItem> _markItems = [];
+
+    /// <summary>
+    ///     True when the press of a double-click opened the entry while marking (<see cref="MarkPressed" />), so the
+    ///     list's double-tap doesn't open it again.
+    /// </summary>
+    private bool _activatedByPress;
+
+    /// <summary>
+    ///     How the mouse marks entries (see <see cref="PaneSelectionModes" />): with Ctrl+click (Cmd+click on macOS), entries being dragged
+    ///     otherwise, or with a click and dragging over entries, entries never being dragged.
+    /// </summary>
+    public PaneSelectionMode SelectionMode { get; set; } = PaneSelectionModes.Standard;
+
     /// <summary>Raised when entries are dropped on the pane, so the window can copy or move them.</summary>
     public event EventHandler<PaneDropRequest>? EntriesDropped;
+
+    /// <summary>
+    ///     Key held while clicking to toggle a mark in the standard selection mode: Cmd on macOS, where Ctrl+click is a
+    ///     right-click and Finder toggles the selection with Cmd+click, Ctrl elsewhere.
+    /// </summary>
+    private static KeyModifiers MarkModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
 
     private static EntryItem? FindItem(object? source) =>
         (source as Visual)?.FindAncestorOfType<ListBoxItem>(true)?.DataContext as EntryItem;
@@ -61,14 +87,26 @@ public partial class PaneView
     private void OnEntriesPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         _dragPressed = null;
+        _markDrag = null;
+        _activatedByPress = false;
         if (e.GetCurrentPoint(EntriesList).Properties.IsRightButtonPressed)
         {
             OnEntriesRightPressed(e);
             return;
         }
 
-        if (!e.GetCurrentPoint(EntriesList).Properties.IsLeftButtonPressed ||
-            FindItem(e.Source) is not { } item || item.Name == Paths.Parent)
+        if (!e.GetCurrentPoint(EntriesList).Properties.IsLeftButtonPressed || FindItem(e.Source) is not { } item)
+        {
+            return;
+        }
+
+        if (SelectionMode.ClickMarks || e.KeyModifiers.HasFlag(MarkModifier))
+        {
+            MarkPressed(e, item);
+            return;
+        }
+
+        if (item.Name == Paths.Parent)
         {
             return;
         }
@@ -78,8 +116,118 @@ public partial class PaneView
         _dragStart = e.GetPosition(EntriesList);
     }
 
+    /// <summary>
+    ///     Toggles the mark of an entry pressed with Ctrl, or without it in a selection mode where a click marks
+    ///     (<see cref="PaneSelectionMode.ClickMarks" />), making it the current entry. The press is handled, so the list
+    ///     doesn't select by itself and no drag starts. Where a click marks, the pointer is captured and the entries
+    ///     passed while the button is held down get the same mark (<see cref="MarkDrag" />). The second press of a
+    ///     double-click toggles the mark back and opens the entry, like a double-click without marking.
+    /// </summary>
+    private void MarkPressed(PointerPressedEventArgs e, EntryItem item)
+    {
+        e.Handled = true;
+        var items = EntriesList.ItemsSource as IReadOnlyList<EntryItem> ?? [];
+        var index = IndexOf(items, item);
+        if (index < 0)
+        {
+            return;
+        }
+
+        EntriesList.SelectedItem = item;
+        FocusEntries();
+        if (SelectionMode.ClickMarks)
+        {
+            _markDrag = MarkDrag.Start(NavigationContext, items.Select(entryItem => entryItem.Entry).ToList(), index);
+            _markItems = items;
+            e.Pointer.Capture(EntriesList);
+        }
+        else
+        {
+            NavigationContext.ToggleMark(item.Entry);
+        }
+
+        item.IsMarked = NavigationContext.IsMarked(item.Entry);
+        UpdateSummary();
+        if (e.ClickCount == 2)
+        {
+            _markDrag = null;
+            _activatedByPress = true;
+            _ = ActivateSelectedEntryAsync();
+        }
+    }
+
+    private static int IndexOf(IReadOnlyList<EntryItem> items, EntryItem item)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (ReferenceEquals(items[i], item))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    ///     Marks or unmarks the entries passed while the button pressed on an entry is held down where a click marks.
+    ///     The pointer is captured, so the entry under it is found by hit testing (keeping the pointer's height within
+    ///     the list, so moving beside it works); below the last entry the last one is marked. Above or below the list
+    ///     the entry before or after the last one passed is marked and scrolled into view, one entry per move.
+    /// </summary>
+    private void DragMarks(PointerEventArgs e)
+    {
+        if (_markDrag is not { } markDrag || _markItems.Count == 0)
+        {
+            return;
+        }
+
+        var position = e.GetPosition(EntriesList);
+        var bounds = EntriesList.Bounds;
+        int index;
+        if (position.Y < 0)
+        {
+            index = markDrag.Index - 1;
+        }
+        else if (position.Y >= bounds.Height)
+        {
+            index = markDrag.Index + 1;
+        }
+        else
+        {
+            var inside = new Point(Math.Clamp(position.X, 1, Math.Max(1, bounds.Width - 2)), position.Y);
+            var container = (EntriesList.InputHitTest(inside) as Visual)?.FindAncestorOfType<ListBoxItem>(true);
+            index = container is { IsEffectivelyVisible: true, DataContext: EntryItem item }
+                ? IndexOf(_markItems, item)
+                : _markItems.Count - 1;
+            if (index < 0)
+            {
+                return;
+            }
+        }
+
+        index = Math.Clamp(index, 0, _markItems.Count - 1);
+        foreach (var entry in markDrag.MoveTo(index))
+        {
+            if (_markItems.FirstOrDefault(markItem => ReferenceEquals(markItem.Entry, entry)) is { } changed)
+            {
+                changed.IsMarked = NavigationContext.IsMarked(entry);
+            }
+        }
+
+        EntriesList.SelectedItem = _markItems[index];
+        EntriesList.ScrollIntoView(index);
+        UpdateSummary();
+    }
+
     private async void OnEntriesPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_markDrag != null)
+        {
+            DragMarks(e);
+            return;
+        }
+
         if (_dragPressed is not { } pressed || _dragItem is not { } item)
         {
             return;
@@ -100,6 +248,12 @@ public partial class PaneView
     {
         _dragPressed = null;
         _dragItem = null;
+        if (_markDrag != null)
+        {
+            _markDrag = null;
+            _markItems = [];
+            e.Pointer.Capture(null);
+        }
     }
 
     /// <summary>

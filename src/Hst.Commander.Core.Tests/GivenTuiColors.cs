@@ -234,7 +234,8 @@ public class GivenTuiColors : IDisposable
             TuiColors.Apply(mode);
             previewed = true;
         }, TuiPalette.For(Themes.Find(settings.Theme)));
-        var selector = Descendants(dialog).OfType<ChoiceField>().Single();
+        var selector = Descendants(dialog).OfType<ChoiceField>()
+            .Single(field => field.Id == SettingsDialog.ColorModeFieldId);
         selector.SelectedIndex = 2;
         Assert.True(previewed);
         Assert.Null(dialog.Result);

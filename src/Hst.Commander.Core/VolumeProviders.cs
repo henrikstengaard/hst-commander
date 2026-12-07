@@ -67,6 +67,12 @@ public static class VolumeProviders
     /// </summary>
     public static IReadOnlyList<IEntryColumn> EntryColumns => GetLists().EntryColumns;
 
+    /// <summary>
+    ///     Selection modes of the plugins the user can choose for the panes, e.g. Directory Opus 4, in plugin order (see
+    ///     <see cref="PaneSelectionModes" />).
+    /// </summary>
+    public static IReadOnlyList<PaneSelectionMode> SelectionModes => GetLists().SelectionModes;
+
     private static Lists GetLists()
     {
         var plugins = Plugins.All;
@@ -83,7 +89,8 @@ public static class VolumeProviders
             [..plugins.SelectMany(plugin => plugin.NavigationModes)],
             [..plugins.SelectMany(plugin => plugin.ImageProviders), WindowsIcons, StandardImages],
             [..plugins.SelectMany(plugin => plugin.PropertiesTabProviders)],
-            [..plugins.SelectMany(plugin => plugin.EntryColumns)]);
+            [..plugins.SelectMany(plugin => plugin.EntryColumns)],
+            [..plugins.SelectMany(plugin => plugin.SelectionModes)]);
         _lists = lists;
         return lists;
     }
@@ -97,5 +104,6 @@ public static class VolumeProviders
         IReadOnlyList<INavigationMode> NavigationModes,
         IReadOnlyList<IImageProvider> Images,
         IReadOnlyList<IPropertiesTabProvider> PropertiesTabs,
-        IReadOnlyList<IEntryColumn> EntryColumns);
+        IReadOnlyList<IEntryColumn> EntryColumns,
+        IReadOnlyList<PaneSelectionMode> SelectionModes);
 }
