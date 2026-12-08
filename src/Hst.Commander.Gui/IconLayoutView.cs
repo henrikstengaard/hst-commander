@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -18,7 +19,11 @@ namespace Hst.Commander.Gui;
 ///     below, on the background of the mode. Icons without a position are placed from the upper left corner to the
 ///     right, continuing on the next row at the right edge, skipping places taken by icons with a position. Icons can be
 ///     dragged to other positions when <see cref="CanMove" />; <see cref="ChangedPositions" /> holds the moved icons
-///     until they are saved or <see cref="Reset" />. A small toolbar above the icons has a ".." button going to the
+///     until they are saved or <see cref="Reset" />. Selecting works like the Windows desktop: a click on an icon makes
+///     it the current entry and, released without moving it, unmarks the others (<see cref="ItemSelected" />); a click
+///     on the background clears the marks and the current entry (<see cref="BackgroundClicked" />); holding the left
+///     button down on the background draws a selection rectangle, marking the icons in it when the button is released
+///     (<see cref="ItemsBoxed" />). A small toolbar above the icons has a ".." button going to the
 ///     parent (<see cref="ParentClicked" />), check boxes for the options of the mode
 ///     (<see cref="OptionChanged" />) and a "Sort by name" button (<see cref="SortByName" />), drawn in the colors of the mode with raised (Workbench style) edges.
 /// </summary>
@@ -49,6 +54,24 @@ internal sealed class IconLayoutView : UserControl
     private bool _isDragging;
     private double _placedWidth;
 
+    /// <summary>True when the icon pressed was clicked without Ctrl or Shift, so its release unmarks the others.</summary>
+    private bool _pressedAlone;
+
+    /// <summary>Rectangle drawn while selecting icons by holding the left button down on the background.</summary>
+    private readonly Rectangle _selectionRectangle;
+
+    /// <summary>True from pressing the left button on the background until it is released.</summary>
+    private bool _backgroundPressed;
+
+    /// <summary>True when the background was pressed with Ctrl or Shift, adding to the marks instead of replacing them.</summary>
+    private bool _backgroundPressedAdding;
+
+    /// <summary>Where the background was pressed, on the canvas.</summary>
+    private Point _backgroundPressedPoint;
+
+    /// <summary>True once the pointer moved far enough from where the background was pressed to draw the rectangle.</summary>
+    private bool _isSelectingRectangle;
+
     public IconLayoutView()
     {
         Focusable = true;
@@ -59,6 +82,15 @@ internal sealed class IconLayoutView : UserControl
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top
         };
+        _selectionRectangle = new Rectangle
+        {
+            StrokeThickness = 1,
+            StrokeDashArray = [2, 2],
+            IsHitTestVisible = false,
+            IsVisible = false,
+            ZIndex = 1
+        };
+        _canvas.Children.Add(_selectionRectangle);
         _scrollViewer = new ScrollViewer
         {
             Content = _canvas,
@@ -100,20 +132,26 @@ internal sealed class IconLayoutView : UserControl
         ClipToBounds = true;
         ApplyStyle();
 
-        // clicking the background deselects the current icon, like the Workbench
-        _canvas.PointerPressed += (_, e) =>
-        {
-            if (e.Source == _canvas)
-            {
-                Focus(NavigationMethod.Pointer);
-                BackgroundClicked?.Invoke(this, EventArgs.Empty);
-            }
-        };
+        // like the Windows desktop: a click on the background clears the selection, holding the button down draws a
+        // selection rectangle
+        _canvas.PointerPressed += OnBackgroundPressed;
+        _canvas.PointerMoved += OnBackgroundMoved;
+        _canvas.PointerReleased += OnBackgroundReleased;
+        _canvas.PointerCaptureLost += (_, _) => EndRectangle();
         _scrollViewer.PropertyChanged += (_, e) =>
         {
-            if (e.Property == ScrollViewer.ViewportProperty && Math.Abs(GetAvailableWidth() - _placedWidth) >= 1)
+            if (e.Property != ScrollViewer.ViewportProperty)
+            {
+                return;
+            }
+
+            if (Math.Abs(GetAvailableWidth() - _placedWidth) >= 1)
             {
                 PlaceIcons();
+            }
+            else
+            {
+                UpdateCanvasSize();
             }
         };
     }
@@ -130,7 +168,22 @@ internal sealed class IconLayoutView : UserControl
     /// <summary>Raised when an icon is double-clicked, opening its entry.</summary>
     public event EventHandler<EntryItem>? ItemActivated;
 
-    /// <summary>Raised when the background is clicked.</summary>
+    /// <summary>
+    ///     Raised when an icon clicked without Ctrl or Shift is released without being moved, unmarking the other
+    ///     entries, like a click on the Windows desktop.
+    /// </summary>
+    public event EventHandler<EntryItem>? ItemSelected;
+
+    /// <summary>
+    ///     Raised when the left button is released after drawing a selection rectangle on the background: the entries
+    ///     of the icons in it, and true when Ctrl or Shift was held, adding them to the marks instead of replacing them.
+    /// </summary>
+    public event EventHandler<(IReadOnlyList<EntryItem> Items, bool Add)>? ItemsBoxed;
+
+    /// <summary>
+    ///     Raised when the background is clicked without Ctrl or Shift and released without drawing a selection
+    ///     rectangle, clearing the marks and the current entry.
+    /// </summary>
     public event EventHandler? BackgroundClicked;
 
     /// <summary>Raised when the ".." button in the toolbar is clicked, going to the parent.</summary>
@@ -264,9 +317,11 @@ internal sealed class IconLayoutView : UserControl
         _icons.Clear();
         _sortButton.IsButtonEnabled = false;
         _canvas.Children.Clear();
+        _canvas.Children.Add(_selectionRectangle);
         _changedPositions.Clear();
         _pressedIcon = null;
         _isDragging = false;
+        EndRectangle();
     }
 
     /// <summary>Moves the icons back to the positions they were shown at, discarding the changed positions.</summary>
@@ -478,13 +533,14 @@ internal sealed class IconLayoutView : UserControl
             return;
         }
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        _pressedAlone = !IsAdding(e.KeyModifiers);
+        if (_pressedAlone)
         {
-            ItemToggled?.Invoke(this, icon.Item);
+            ItemClicked?.Invoke(this, icon.Item);
         }
         else
         {
-            ItemClicked?.Invoke(this, icon.Item);
+            ItemToggled?.Invoke(this, icon.Item);
         }
 
         _pressedIcon = icon;
@@ -525,6 +581,11 @@ internal sealed class IconLayoutView : UserControl
         _pressedIcon = null;
         if (!_isDragging || icon.Position is not { } position)
         {
+            if (!_isDragging && _pressedAlone)
+            {
+                ItemSelected?.Invoke(this, icon.Item);
+            }
+
             return;
         }
 
@@ -533,6 +594,101 @@ internal sealed class IconLayoutView : UserControl
         icon.IsPlaced = false;
         _changedPositions[icon.Item.Name] = position;
         PositionsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>True when Ctrl or Shift is held, adding to the marks instead of replacing them.</summary>
+    private static bool IsAdding(KeyModifiers modifiers) =>
+        modifiers.HasFlag(KeyModifiers.Control) || modifiers.HasFlag(KeyModifiers.Shift);
+
+    private void OnBackgroundPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(_canvas);
+        if (e.Source != _canvas || !point.Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        Focus(NavigationMethod.Pointer);
+        _backgroundPressed = true;
+        _backgroundPressedAdding = IsAdding(e.KeyModifiers);
+        _backgroundPressedPoint = point.Position;
+        _isSelectingRectangle = false;
+        e.Pointer.Capture(_canvas);
+    }
+
+    /// <summary>
+    ///     Draws the selection rectangle from where the background was pressed to the pointer, kept within the canvas,
+    ///     once the pointer moved far enough; the icons in it are marked when the button is released.
+    /// </summary>
+    private void OnBackgroundMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_backgroundPressed)
+        {
+            return;
+        }
+
+        var position = e.GetPosition(_canvas);
+        var delta = position - _backgroundPressedPoint;
+        if (!_isSelectingRectangle && Math.Abs(delta.X) < DragDistance && Math.Abs(delta.Y) < DragDistance)
+        {
+            return;
+        }
+
+        _isSelectingRectangle = true;
+        var rectangle = GetSelectionRectangle(position);
+        Canvas.SetLeft(_selectionRectangle, rectangle.X);
+        Canvas.SetTop(_selectionRectangle, rectangle.Y);
+        _selectionRectangle.Width = rectangle.Width;
+        _selectionRectangle.Height = rectangle.Height;
+        _selectionRectangle.Stroke = ParseBrush(_style.Foreground, Brushes.Black);
+        _selectionRectangle.IsVisible = true;
+        // the pointer outside the view scrolls towards it
+        var corner = new Point(Math.Clamp(position.X, 0, Math.Max(0, _canvas.Bounds.Width - 1)),
+            Math.Clamp(position.Y, 0, Math.Max(0, _canvas.Bounds.Height - 1)));
+        _canvas.BringIntoView(new Rect(corner, new Size(1, 1)));
+    }
+
+    private void OnBackgroundReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_backgroundPressed)
+        {
+            return;
+        }
+
+        var wasSelecting = _isSelectingRectangle;
+        var adding = _backgroundPressedAdding;
+        var rectangle = GetSelectionRectangle(e.GetPosition(_canvas));
+        EndRectangle();
+        e.Pointer.Capture(null);
+        if (wasSelecting)
+        {
+            // the icons touching the rectangle, like the Windows desktop
+            var iconRectangle = rectangle.Translate(new Vector(-IconMargin, -IconMargin));
+            var items = _icons.Where(icon => GetBounds(icon).Intersects(iconRectangle)).Select(icon => icon.Item).ToList();
+            ItemsBoxed?.Invoke(this, (items, adding));
+        }
+        else if (!adding)
+        {
+            BackgroundClicked?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>The selection rectangle from where the background was pressed to a point, within the canvas.</summary>
+    private Rect GetSelectionRectangle(Point point)
+    {
+        var x = Math.Clamp(point.X, 0, _canvas.Bounds.Width);
+        var y = Math.Clamp(point.Y, 0, _canvas.Bounds.Height);
+        return new Rect(new Point(Math.Min(x, _backgroundPressedPoint.X), Math.Min(y, _backgroundPressedPoint.Y)),
+            new Point(Math.Max(x, _backgroundPressedPoint.X), Math.Max(y, _backgroundPressedPoint.Y)));
+    }
+
+    /// <summary>Stops selecting with the rectangle and hides it, e.g. when the button is released or capture is lost.</summary>
+    private void EndRectangle()
+    {
+        _backgroundPressed = false;
+        _isSelectingRectangle = false;
+        _selectionRectangle.IsVisible = false;
     }
 
     /// <summary>
@@ -667,8 +823,9 @@ internal sealed class IconLayoutView : UserControl
             bottom = Math.Max(bottom, bounds.Bottom);
         }
 
-        _canvas.Width = right + 2 * IconMargin;
-        _canvas.Height = bottom + 2 * IconMargin;
+        // at least the size of the view, so the whole background can be clicked and a selection rectangle drawn on it
+        _canvas.Width = Math.Max(right + 2 * IconMargin, _scrollViewer.Viewport.Width);
+        _canvas.Height = Math.Max(bottom + 2 * IconMargin, _scrollViewer.Viewport.Height);
     }
 
     private static Size MeasureLabel(TextBlock label)
