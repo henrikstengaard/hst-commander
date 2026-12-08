@@ -111,9 +111,14 @@ Paths are relative to `src/`. Part of the agent docs, see [`src/agents.md`](../s
 - `GetText(entry, context)` returns the text of an entry, called on the UI thread for every listed entry, so it must be quick; an exception shows nothing. `Compare(x, y, context)` (default: the texts, ordinal) sorts by the column when its header is clicked.
 - `IEntryColumnContext` gives `SupportsAmigaMetadata` of the location, `GetAmigaMetadata(entry)` (the entry's own, or its UAE metadata, which is only read while a shown column has `UsesAmigaMetadata`) and `GetAttributesText(entry)`, the text of the built-in Attributes column.
 
+### PaneSelectionMode
+
+- A selection mode of the panes the user can choose in Settings > Panes > Mouse selection (plugin API 1.7, `IPlugin.SelectionModes`, `VolumeProviders.SelectionModes`), listed after the built-in Standard mode (`PaneSelectionModes`). A record, not an interface: the front-ends do the marking, the mode only says how. `Id` is saved in the settings (a mode whose plugin isn't loaded falls back to Standard), `Name` is shown, `Description` (optional) is shown below the choice.
+- `ClickMarks` true: a left click toggles the mark and dragging with the left button marks or unmarks the entries passed, and entries can't be dragged out of the panes. E.g. the Directory Opus plugin's Directory Opus 4 mode. See [Marking with the mouse](file-operations.md#marking-with-the-mouse).
+
 ### IPlugin
 
-- Returns the plugin's volume providers, file volume providers, volume creators, icon providers, navigation modes, image providers, properties tab providers, themes and pane columns; each defaults to none. `Initialize(host)` is called once before the plugin is used.
+- Returns the plugin's volume providers, file volume providers, volume creators, icon providers, navigation modes, image providers, properties tab providers, themes, pane columns and selection modes; each defaults to none. `Initialize(host)` is called once before the plugin is used.
 - A plugin references only Abstractions. Plugins can't use each other's types, because each loads in its own load context, so they work together through `IPluginHost`.
 - `ThirdPartyNotices` (optional, default null): the copyright notices and licenses of the third-party components the plugin uses, shown in Help > About > Licenses while it's loaded, e.g. the SMB plugin returns SMBLibrary's notice with the LGPL and GPL texts (an embedded resource). A plugin throwing from it is left out of the list.
 

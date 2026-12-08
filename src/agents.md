@@ -49,7 +49,7 @@ src/
   install/                      One-line install scripts for the TUI and SMB plugin from a release (install.ps1, install.sh), attached to releases
   publish/                      Local publish scripts for testing, PowerShell and bash per platform (output in publish/ at the root, ignored)
   icon/                         App icon sources, rendered sizes and make scripts
-  Hst.Commander.Abstractions/   Plugin API: IVolume, IEntry, IVolumeProvider, IFileVolumeProvider, IPlugin, IPluginHost, IWriteCache, ITheme, ..., Paths, the ArchiveVolume<T> base class and VolumeOpening (entries read while opening) (no external deps)
+  Hst.Commander.Abstractions/   Plugin API: IVolume, IEntry, IVolumeProvider, IFileVolumeProvider, IPlugin, IPluginHost, IWriteCache, ITheme, PaneSelectionMode, ..., Paths, the ArchiveVolume<T> base class and VolumeOpening (entries read while opening) (no external deps)
   Hst.Commander.Plugins.Zip/    Zip archives, writable zip archives and the zip F9 creator (default plugin)
   Hst.Commander.Plugins.LhaLzx/ Lha and lzx archives, writable lha archives and the lha F9 creator (default plugin)
   Hst.Commander.Plugins.Archives/ Rar, 7z and tar archives and gzip, xz, bzip2, zstd and compress (.Z) files, including compressed tar (default plugin)
@@ -57,7 +57,7 @@ src/
   Hst.Commander.Plugins.Amiga/  Writable adf, RDB and partition images, .info icons, Workbench navigation mode, Amiga images, comment and tooltypes properties tabs, protection bits and attributes / protection bits pane columns (default plugin)
   Hst.Commander.Plugins.PhysicalDisk/ Internal and external physical disks on Windows, Linux and macOS (default plugin)
   Hst.Commander.Plugins.Ftp/    FTP, FTPS and SFTP servers (default plugin)
-  Hst.Commander.Plugins.DirectoryOpus/ Directory Opus 4 theme with a customizable button bank (default plugin)
+  Hst.Commander.Plugins.DirectoryOpus/ Directory Opus 4 theme with a customizable button bank and the Directory Opus 4 selection mode (default plugin)
   Hst.Commander.Plugins.Smb/    Windows file shares and other SMB 2/3 servers (external plugin, released separately: SMBLibrary is LGPL)
   Hst.Commander.Core/           Volume implementations, NavigationContext, copy/move/delete, UAE metadata, viewer, plugin loading
   Hst.Commander.Tui/            Terminal.Gui TUI application
@@ -97,7 +97,7 @@ src/
         |                           FtpServerVolumeProvider, RemoteVolume,
         |                           Ftp/SftpRemoteClient]  <- Hst.Commander.Plugins.Ftp
         |                          [DirectoryOpusPlugin,
-        |                           DirectoryOpus4Theme]  <- Hst.Commander.Plugins.DirectoryOpus
+        |                           DirectoryOpus4Theme, Directory Opus 4 selection mode]  <- Hst.Commander.Plugins.DirectoryOpus
         |                          [SmbPlugin, SmbVolumeProvider,
         |                           SmbServerVolumeProvider, SmbVolume,
         |                           SmbFileStream]  <- Hst.Commander.Plugins.Smb (external)
@@ -137,7 +137,7 @@ All are in `Hst.Commander.Abstractions`; see [`docs/plugin-api.md`](../docs/plug
 | `IPropertiesTabProvider` | Adds tabs to the properties dialog of an entry with a text that can be added, edited and deleted (`PropertiesTab`, e.g. the Amiga comment and tooltypes), saved when the user clicks Save |
 | `ITheme` | A theme: colors (`ThemeColors`), the buttons of the bottom area (`ButtonPanel` of columns of `PanelButton`s running `CommanderActions`) optional parent buttons beside the panes and an optional GUI font |
 | `ICustomizableButtonPanel` | A theme whose buttons the user changes in a settings tab with the button editor; the plugin saves the layout |
-| `IPlugin` | Returns a plugin's providers, creators, modes, themes, properties tab providers and pane columns and its `ThirdPartyNotices` (shown in About > Licenses); `Initialize(IPluginHost)` |
+| `IPlugin` | Returns a plugin's providers, creators, modes, themes, properties tab providers, pane columns and selection modes (`PaneSelectionMode`, e.g. Directory Opus 4's click marking) and its `ThirdPartyNotices` (shown in About > Licenses); `Initialize(IPluginHost)` |
 | `IPluginHost` | Lets plugins work together without sharing types (e.g. the Disk plugin opens a PiStorm partition with the Amiga plugin) |
 | `IWriteCache` | A writable image stream caching writes (e.g. physical disks), committed by Hst Commander when the file system is consistent (`Flush` doesn't write it) |
 
@@ -199,7 +199,7 @@ These apply across features and aren't obvious from a single file:
 - FTP plugin: `Hst.Commander.Plugins.Ftp`
 - Directory Opus plugin: `Hst.Commander.Plugins.DirectoryOpus`
 - SMB plugin: `Hst.Commander.Plugins.Smb`
-- Core: `Hst.Commander.Core` (`AppInfo`, `CrashHandler`, `CrashMarker`, `ErrorLog`, `ErrorReport`, `EditorDocument`, `EditorKind`, `EditorSearch`, `EditorSession`, `EmbeddedIconReader`, `EnterFileAction`, `ExternalEditFile`, `ExternalEditor`, `Elevation`, `DroppedEntries`, `EntryProperties`, `EntryColumns`, `EntryColumnContext`, `ColumnListEditor`, `FileSystemDetails`, `IconImage`, `ListingProgress`, `NavigationContext`, `NameFilter`, `EntrySort`, `PluginHost`, `PluginLoader`, `Plugins`, `IProgressIndicator`, `ITaskbarProgress`, `TaskbarProgressReporter`, `TaskbarProgressState`, `TerminalProgress`, `SelectGroupOptions`, `SearchOptions`, `SearchResult`, `SearchResultSort`, `SearchProgress`, `QuickSearch`, `ContentMatcher`, `FileStarter`, `ImagePixels`, `SettingsPaths`, `SizeFormatter`, `StandardImageProvider`, `StartupOptions`, `PaneStartup`, `PaneLocations`, `PathText`, `UaeMetadataFormat`, `ViewerDocument`, `ViewerSession`, `WindowsIconImageProvider`, `VolumeConnector`, `VolumeDragSource`, `CredentialsRequest`, `ConnectionRequest`, `LocationConnection`, `Bookmark`, `BookmarkChanges`, `BookmarkStore`, `BookmarkOpener`, `VolumeChoice`, `ICredentialStore`, `CredentialStores`, `Licenses`, `LicenseNotice`, `VolumeCreation`, `VolumeCreatorInput`, `VolumeCreatorSizeInput`, `SizeUnit`, `SparseFile`, `Themes`, `ThemeChoice`, `JsonTheme`, `ThemeColor`, `FunctionKeyBar`, `ButtonPanelEditor`, `FontDownloader`, `EntryClipboard`, `PasteSource`, `WindowsFileClipboard`, `WindowsVirtualFileDrag`, `CommandLine`, `CommandPalette`, `PaletteCommand`, `PaletteRow`, `ShellCommand`, `ShellHere`, `ShellHereKind`), `Hst.Commander.Core.Volumes` (volumes, copying, UAE metadata)
+- Core: `Hst.Commander.Core` (`AppInfo`, `CrashHandler`, `CrashMarker`, `ErrorLog`, `ErrorReport`, `EditorDocument`, `EditorKind`, `EditorSearch`, `EditorSession`, `EmbeddedIconReader`, `EnterFileAction`, `ExternalEditFile`, `ExternalEditor`, `Elevation`, `DroppedEntries`, `EntryProperties`, `EntryColumns`, `EntryColumnContext`, `ColumnListEditor`, `FileSystemDetails`, `IconImage`, `ListingProgress`, `NavigationContext`, `NameFilter`, `EntrySort`, `PluginHost`, `PluginLoader`, `Plugins`, `IProgressIndicator`, `ITaskbarProgress`, `TaskbarProgressReporter`, `TaskbarProgressState`, `TerminalProgress`, `SelectGroupOptions`, `MarkDrag`, `PaneSelectionModes`, `SearchOptions`, `SearchResult`, `SearchResultSort`, `SearchProgress`, `QuickSearch`, `ContentMatcher`, `FileStarter`, `ImagePixels`, `SettingsPaths`, `SizeFormatter`, `StandardImageProvider`, `StartupOptions`, `PaneStartup`, `PaneLocations`, `PathText`, `UaeMetadataFormat`, `ViewerDocument`, `ViewerSession`, `WindowsIconImageProvider`, `VolumeConnector`, `VolumeDragSource`, `CredentialsRequest`, `ConnectionRequest`, `LocationConnection`, `Bookmark`, `BookmarkChanges`, `BookmarkStore`, `BookmarkOpener`, `VolumeChoice`, `ICredentialStore`, `CredentialStores`, `Licenses`, `LicenseNotice`, `VolumeCreation`, `VolumeCreatorInput`, `VolumeCreatorSizeInput`, `SizeUnit`, `SparseFile`, `Themes`, `ThemeChoice`, `JsonTheme`, `ThemeColor`, `FunctionKeyBar`, `ButtonPanelEditor`, `FontDownloader`, `EntryClipboard`, `PasteSource`, `WindowsFileClipboard`, `WindowsVirtualFileDrag`, `CommandLine`, `CommandPalette`, `PaletteCommand`, `PaletteRow`, `ShellCommand`, `ShellHere`, `ShellHereKind`), `Hst.Commander.Core.Volumes` (volumes, copying, UAE metadata)
 - Tui: `Hst.Commander.Tui`
 - Gui: `Hst.Commander.Gui`, `Hst.Commander.Gui.Icons` (entry icons)
 - Tests: `Hst.Commander.Core.Tests`

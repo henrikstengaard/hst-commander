@@ -65,6 +65,12 @@ public interface IPlugin
     IEnumerable<IEntryColumn> EntryColumns => [];
 
     /// <summary>
+    /// Selection modes of the panes the user can choose in the settings after the standard one, e.g. the Directory Opus
+    /// 4 mode where a click marks entries. Added in plugin API 1.7.
+    /// </summary>
+    IEnumerable<PaneSelectionMode> SelectionModes => [];
+
+    /// <summary>
     /// Notices of the third-party components the plugin uses, e.g. their copyright notices and licenses, shown in the
     /// Licenses section of the About dialog while the plugin is loaded, as some licenses require (e.g. the LGPL).
     /// Defaults to null (none).

@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         LeftPane.NavigationContext = new NavigationContext(initialPath);
         RightPane.NavigationContext = new NavigationContext(initialPath);
         ApplyEnterFileAction(settings.EnterFileAction);
+        ApplySelectionMode(settings.SelectionMode);
         LeftPane.NavigationContext.DetectVolumeFiles = settings.DetectVolumeFiles;
         RightPane.NavigationContext.DetectVolumeFiles = settings.DetectVolumeFiles;
         ApplyUaeMetadata(settings.UaeMetadata);
@@ -700,6 +701,17 @@ public partial class MainWindow : Window
     {
         LeftPane.NavigationContext.EnterFileAction = action;
         RightPane.NavigationContext.EnterFileAction = action;
+    }
+
+    /// <summary>
+    ///     Applies the selection mode of the settings to both panes (see <see cref="PaneSelectionModes" />): whether a
+    ///     click marks entries and dragging marks more, or Ctrl+click marks and entries can be dragged.
+    /// </summary>
+    private void ApplySelectionMode(string? id)
+    {
+        var mode = PaneSelectionModes.Find(id);
+        LeftPane.SelectionMode = mode;
+        RightPane.SelectionMode = mode;
     }
 
     /// <summary>
@@ -1999,6 +2011,7 @@ public partial class MainWindow : Window
         ApplyAppearance(Themes.Find(settings.Theme), settings.FontFamily, settings.FontSize);
         ApplyVolumeProviderKeys(settings.EffectiveVolumeProviderKeys);
         ApplyEnterFileAction(settings.EnterFileAction);
+        ApplySelectionMode(settings.SelectionMode);
         await ApplyDetectVolumeFilesAsync(settings.DetectVolumeFiles);
         ApplyUaeMetadata(settings.UaeMetadata);
         var uaeMetadataChanged = settings.UaeMetadata != previousSettings.UaeMetadata;

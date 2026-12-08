@@ -67,6 +67,12 @@ public sealed record GuiSettings
     /// </summary>
     public bool DetectVolumeFiles { get; init; } = true;
 
+    /// <summary>
+    ///     Id of the selection mode of the panes (see <see cref="PaneSelectionModes" />): how the mouse marks entries, e.g.
+    ///     Ctrl+click or a click in the Directory Opus 4 mode. An unknown id is the standard mode.
+    /// </summary>
+    public string SelectionMode { get; init; } = PaneSelectionModes.StandardId;
+
     /// <summary>How Amiga names, protection bits and comments are stored when copying from Amiga volumes to others.</summary>
     public UaeMetadataFormat UaeMetadata { get; init; } = UaeMetadataFormat.UaeFsDb;
 

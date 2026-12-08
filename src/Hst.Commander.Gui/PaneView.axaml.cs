@@ -52,7 +52,17 @@ public partial class PaneView : UserControl
         EntriesList.AddHandler(KeyDownEvent, OnEntriesKeyDown, RoutingStrategies.Tunnel);
         EntriesList.AddHandler(TextInputEvent, OnEntriesTextInput, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, (_, _) => StopQuickSearch(), RoutingStrategies.Tunnel, true);
-        EntriesList.DoubleTapped += async (_, _) => await ActivateSelectedEntryAsync();
+        EntriesList.DoubleTapped += async (_, _) =>
+        {
+            // already opened by the press when marking (MarkPressed)
+            if (_activatedByPress)
+            {
+                _activatedByPress = false;
+                return;
+            }
+
+            await ActivateSelectedEntryAsync();
+        };
         EntriesList.SelectionChanged += (_, _) => UpdateIconSelection();
         // anywhere in the panel, not only on the path, as the path is often short
         PathPanel.Tapped += (_, _) => PathClicked?.Invoke(this, EventArgs.Empty);
@@ -68,6 +78,11 @@ public partial class PaneView : UserControl
         EntriesList.AddHandler(PointerPressedEvent, OnEntriesPointerPressed, RoutingStrategies.Tunnel, true);
         EntriesList.AddHandler(PointerMovedEvent, OnEntriesPointerMoved, RoutingStrategies.Tunnel, true);
         EntriesList.AddHandler(PointerReleasedEvent, OnEntriesPointerReleased, RoutingStrategies.Tunnel, true);
+        EntriesList.PointerCaptureLost += (_, _) =>
+        {
+            _markDrag = null;
+            _markItems = [];
+        };
         DragDrop.SetAllowDrop(this, true);
         // Avalonia raises DragEnter instead of DragOver when the pointer moves onto another element, e.g. from a row to
         // the space below the entries, and uses its effect, so both are handled alike

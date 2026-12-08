@@ -37,7 +37,7 @@
                 </Grid>
             </TabItem>
             <TabItem Header="Panes">
-                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="12" VerticalAlignment="Top">
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="12" VerticalAlignment="Top">
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Volume keys:" VerticalAlignment="Center" Margin="0,0,12,0" />
                     <ComboBox x:Name="VolumeProviderKeysComboBox" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" />
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Enter on file:" VerticalAlignment="Center" Margin="0,0,12,0" />
@@ -50,6 +50,10 @@
                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Listings:" VerticalAlignment="Center" Margin="0,0,12,0" />
                     <CheckBox x:Name="DetectVolumeFilesCheckBox" Grid.Row="4" Grid.Column="1"
                               Content="Detect images and archives (shown with an arrow)" />
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Mouse selection:" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <ComboBox x:Name="SelectionModeComboBox" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Stretch" />
+                    <!-- the description of the chosen selection mode -->
+                    <TextBlock x:Name="SelectionModeHelp" Grid.Row="6" Grid.Column="1" TextWrapping="Wrap" Opacity="0.7" />
                 </Grid>
             </TabItem>
             <TabItem Header="Columns">
