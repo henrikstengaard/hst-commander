@@ -113,7 +113,30 @@ public partial class PaneView : UserControl
             EntriesList.SelectedItem = item;
             await ActivateSelectedEntryAsync();
         };
-        IconLayout.BackgroundClicked += (_, _) => EntriesList.SelectedItem = null;
+        // selecting like the Windows desktop: a click on an icon or the background unmarks the others, a selection
+        // rectangle marks the icons in it
+        IconLayout.ItemSelected += (_, item) =>
+        {
+            EntriesList.SelectedItem = item;
+            UnmarkAll();
+        };
+        IconLayout.ItemsBoxed += (_, boxed) => ChangeMarks(_ =>
+        {
+            if (!boxed.Add)
+            {
+                NavigationContext.ClearMarks();
+            }
+
+            foreach (var item in boxed.Items)
+            {
+                NavigationContext.SetMark(item.Entry, true);
+            }
+        });
+        IconLayout.BackgroundClicked += (_, _) =>
+        {
+            EntriesList.SelectedItem = null;
+            UnmarkAll();
+        };
         IconLayout.ParentClicked += async (_, _) =>
         {
             await RunNavigationAsync(() => NavigationContext.GoParentAsync());
