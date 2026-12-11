@@ -40,6 +40,10 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=arm64
 ArchitecturesInstallIn64BitMode=arm64
 #endif
+#if App == "tui"
+; the TUI's [Code] and shortcuts only use {localappdata} in a per-user install (see below)
+UsedUserAreasWarning=no
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
