@@ -44,6 +44,7 @@ Copy the list into the release's pull request or an issue and tick it per OS and
 - [ ] Installing over the previous release keeps the settings and bookmarks (bookmarks saved before 1.0 are a list and are still read).
 - [ ] Uninstalling (Windows setup, deb) removes the app and keeps `~/.hst-commander`.
 - [ ] The install command of the release text installs the TUI on each platform (Windows PowerShell 5.1 and PowerShell 7, macOS, Linux); `hst.commander` starts in a new terminal, running it again updates it, and `-Uninstall`/`--uninstall` removes it.
+- [ ] (Windows) The install command adds the Hst Commander profile to Windows Terminal's new tab menu and the Hst Commander TUI Start menu shortcut, which opens it in Windows Terminal with true color (Settings > Appearance, Auto); without Windows Terminal (e.g. Windows 10) it asks to install it with winget; `-NoTerminal` makes the shortcut start the console; `-Uninstall` removes the shortcut and profile. The Inno setup's shortcut also opens the TUI in Windows Terminal with true color, as does double-clicking `hst.commander.exe` with Windows Terminal as the default terminal.
 
 ### Panes and navigation
 

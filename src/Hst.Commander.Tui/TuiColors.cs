@@ -63,8 +63,9 @@ public static class TuiColors
         RequestedMode = requested;
         var term = Environment.GetEnvironmentVariable("TERM");
         var colorTerm = Environment.GetEnvironmentVariable("COLORTERM");
-        var windowsTerminal = OperatingSystem.IsWindows() &&
-                              !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WT_SESSION"));
+        // also when started through Windows Terminal as the default terminal (a shortcut, as administrator), which
+        // doesn't set WT_SESSION
+        var windowsTerminal = OperatingSystem.IsWindows() && TerminalScreen.IsWindowsTerminal;
         var desired = Resolve(requested, term, colorTerm, windowsTerminal);
         EffectiveMode = Resolve(requested, term, colorTerm, windowsTerminal,
             output?.IsLegacyConsole ?? false,

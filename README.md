@@ -192,6 +192,8 @@ Windows (PowerShell):
 irm https://github.com/henrikstengaard/hst-commander/releases/latest/download/install.ps1 | iex
 ```
 
+On Windows, the TUI shows true color in Windows Terminal but only 16 colors in the classic console, whichever shell starts it. So the install command adds a Hst Commander profile to Windows Terminal and a Start menu shortcut, Hst Commander TUI, that opens the TUI there. When Windows Terminal isn't installed, e.g. on Windows 10, the command asks whether to install it with winget.
+
 macOS and Linux:
 
 ```sh
@@ -210,7 +212,8 @@ curl -fsSL https://github.com/henrikstengaard/hst-commander/releases/latest/down
 
 - `-Smb`/`--smb` installs the [SMB plugin](#smb-plugin) too, `-SmbOnly`/`--smb-only` installs only the SMB plugin (e.g. for the GUI).
 - `-Version <version>`/`--version <version>` installs a given release, e.g. a prerelease, which the latest release doesn't include.
-- `-Uninstall`/`--uninstall` removes the TUI.
+- `-InstallTerminal` (Windows) installs Windows Terminal with winget without asking when it's missing; `-NoTerminal` skips the Windows Terminal setup, so the shortcut starts the TUI in the console.
+- `-Uninstall`/`--uninstall` removes the TUI (on Windows also its shortcut and Windows Terminal profile).
 
 See [Install scripts](docs/application.md#install-scripts) for where the files go.
 
