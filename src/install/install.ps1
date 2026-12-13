@@ -8,15 +8,24 @@
 #   -Smb              also installs the SMB plugin
 #   -SmbOnly          only installs the SMB plugin (e.g. for the GUI)
 #   -Version <tag>    installs the release with the tag, e.g. 1.0.190 (also a prerelease), instead of the latest
-#   -Uninstall        removes the TUI and its path entry (the settings and plugins in ~\.hst-commander are kept)
+#   -InstallTerminal  installs Windows Terminal with winget without asking when it's missing
+#   -NoTerminal       doesn't set up Windows Terminal (no profile, no question), the shortcut starts the TUI directly
+#   -Uninstall        removes the TUI, its path entry, Start menu shortcut and Windows Terminal profile (the settings
+#                     and plugins in ~\.hst-commander are kept)
 #
 # The TUI is installed in %LOCALAPPDATA%\hst-commander\tui, which is added to the user's path. The SMB plugin is
 # installed in ~\.hst-commander\plugins. Installing again updates them. Runs in Windows PowerShell 5.1 and PowerShell 7;
 # it never exits the shell it's run in (with iex), errors are thrown.
+#
+# The TUI shows true color in Windows Terminal, but only 16 colors in the classic console, whichever shell starts it.
+# So the TUI gets a Windows Terminal profile (a fragment, shown in its new tab menu) and a Start menu shortcut opening
+# it in Windows Terminal. When Windows Terminal is missing, e.g. on Windows 10, it's offered to install it with winget.
 param(
     [switch]$Smb,
     [switch]$SmbOnly,
     [string]$Version,
+    [switch]$InstallTerminal,
+    [switch]$NoTerminal,
     [switch]$Uninstall
 )
 
@@ -26,7 +35,7 @@ $ProgressPreference = 'SilentlyContinue'
 
 function Install-HstCommander
 {
-    param([bool]$InstallTui, [bool]$InstallSmb, [string]$Tag, [bool]$Remove)
+    param([bool]$InstallTui, [bool]$InstallSmb, [string]$Tag, [bool]$Remove, [bool]$Terminal, [bool]$InstallWt)
 
     $repository = 'henrikstengaard/hst-commander'
     $installDir = Join-Path $env:LOCALAPPDATA 'hst-commander\tui'
@@ -42,6 +51,7 @@ function Install-HstCommander
     if ($Remove)
     {
         Set-UserPath -Remove $installDir | Out-Null
+        Remove-TuiShortcutAndProfile
         if (Test-Path $installDir)
         {
             Remove-Item -Recurse -Force $installDir
@@ -155,7 +165,205 @@ function Install-HstCommander
 
     if ($InstallTui)
     {
-        Write-Host 'Start it with hst.commander (open a new terminal for the path to take effect)'
+        $wt = Set-TuiTerminal -InstallDir $installDir -Exe $exe -Terminal $Terminal -InstallWt $InstallWt
+        if ($wt)
+        {
+            Write-Host 'Start it from the Start menu (Hst Commander TUI) or the Hst Commander profile in Windows Terminal, for true color,'
+            Write-Host 'or with hst.commander (open a new terminal for the path to take effect)'
+        }
+        else
+        {
+            Write-Host 'Start it from the Start menu (Hst Commander TUI) or with hst.commander (open a new terminal for the path to take effect)'
+        }
+    }
+}
+
+# the guid of the TUI's Windows Terminal profile, also in packaging\windows\setup.iss
+function Get-TerminalProfileGuid
+{
+    '{218ceaaa-0020-45c9-ac22-fcd32ba69a35}'
+}
+
+function Get-TerminalFragmentDir
+{
+    Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\Fragments\Hst Commander'
+}
+
+function Get-TuiShortcutPath
+{
+    Join-Path ([Environment]::GetFolderPath('Programs')) 'Hst Commander TUI.lnk'
+}
+
+# sets up starting the TUI in Windows Terminal, offering to install it, and the Start menu shortcut. Never throws: the
+# TUI is installed already. Returns the path of wt.exe when the shortcut starts the TUI in Windows Terminal.
+function Set-TuiTerminal
+{
+    param([string]$InstallDir, [string]$Exe, [bool]$Terminal, [bool]$InstallWt)
+
+    $exePath = Join-Path $InstallDir $Exe
+    $wt = $null
+    try
+    {
+        if ($Terminal)
+        {
+            Set-TerminalProfile -ExePath $exePath
+            $wt = Find-WindowsTerminal
+            if (-not $wt)
+            {
+                $wt = Install-WindowsTerminal -Ask (-not $InstallWt)
+            }
+        }
+        else
+        {
+            # a profile of an earlier install would start it in Windows Terminal anyway
+            $fragmentDir = Get-TerminalFragmentDir
+            if (Test-Path $fragmentDir)
+            {
+                Remove-Item -Recurse -Force $fragmentDir
+            }
+        }
+    }
+    catch
+    {
+        Write-Warning "Windows Terminal couldn't be set up: $($_.Exception.Message)"
+        $wt = $null
+    }
+
+    try
+    {
+        Set-StartMenuShortcut -ExePath $exePath -WtPath $wt
+    }
+    catch
+    {
+        Write-Warning "The Start menu shortcut couldn't be created: $($_.Exception.Message)"
+    }
+    $wt
+}
+
+# the path of Windows Terminal's wt.exe, or null when it isn't installed. Its app execution alias may not be on the
+# path of this session yet, e.g. right after installing it.
+function Find-WindowsTerminal
+{
+    $command = Get-Command 'wt.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command)
+    {
+        return $command.Source
+    }
+    $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe'
+    if (Test-Path $alias)
+    {
+        return $alias
+    }
+    $null
+}
+
+# installs Windows Terminal with winget, asking first when Ask is set. Returns the path of wt.exe, or null when it
+# wasn't installed.
+function Install-WindowsTerminal
+{
+    param([bool]$Ask)
+
+    $winget = Get-Command 'winget.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $winget)
+    {
+        Write-Host 'Windows Terminal isn''t installed, so the TUI shows only 16 colors in the classic console. Install Windows Terminal from the Microsoft Store for true color.'
+        return $null
+    }
+
+    if ($Ask)
+    {
+        $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+        if (-not $interactive)
+        {
+            Write-Host 'Windows Terminal isn''t installed, so the TUI shows only 16 colors in the classic console. Install it with: winget install --id Microsoft.WindowsTerminal -e'
+            return $null
+        }
+        Write-Host 'Windows Terminal isn''t installed, so the TUI shows only 16 colors in the classic console.'
+        $answer = Read-Host 'Install Windows Terminal with winget for true color? [Y/n]'
+        if ($answer -and $answer.Trim() -notmatch '^(y|yes)$')
+        {
+            return $null
+        }
+    }
+
+    Write-Host 'Installing Windows Terminal with winget'
+    & $winget.Source install --id Microsoft.WindowsTerminal -e --source winget --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0)
+    {
+        Write-Warning "winget couldn't install Windows Terminal (exit code $LASTEXITCODE)"
+    }
+    Find-WindowsTerminal
+}
+
+# writes the TUI's Windows Terminal profile as a fragment, which Windows Terminal adds to its profiles (also when
+# it's installed later)
+function Set-TerminalProfile
+{
+    param([string]$ExePath)
+
+    $fragment = [ordered]@{
+        profiles = @(
+            [ordered]@{
+                guid = Get-TerminalProfileGuid
+                name = 'Hst Commander'
+                commandline = "`"$ExePath`""
+                icon = $ExePath
+                startingDirectory = '%USERPROFILE%'
+                tabTitle = 'Hst Commander'
+                suppressApplicationTitle = $true
+            }
+        )
+    }
+    $fragmentDir = Get-TerminalFragmentDir
+    New-Item -ItemType Directory -Force -Path $fragmentDir | Out-Null
+    $json = ConvertTo-Json -InputObject $fragment -Depth 5
+    # utf-8 without bom, which Windows PowerShell 5.1's Set-Content -Encoding UTF8 would add
+    [IO.File]::WriteAllText((Join-Path $fragmentDir 'hst-commander.json'), $json, (New-Object Text.UTF8Encoding $false))
+    Write-Host "Added the Hst Commander profile to Windows Terminal"
+}
+
+# creates the Start menu shortcut, starting the TUI in Windows Terminal when its path is given
+function Set-StartMenuShortcut
+{
+    param([string]$ExePath, [string]$WtPath)
+
+    $shell = New-Object -ComObject WScript.Shell
+    try
+    {
+        $shortcut = $shell.CreateShortcut((Get-TuiShortcutPath))
+        if ($WtPath)
+        {
+            # the exe instead of the profile, which a running Windows Terminal doesn't know until it's restarted
+            $shortcut.TargetPath = $WtPath
+            $shortcut.Arguments = "new-tab --title `"Hst Commander`" --suppressApplicationTitle -d `"$env:USERPROFILE`" `"$ExePath`""
+        }
+        else
+        {
+            $shortcut.TargetPath = $ExePath
+            $shortcut.Arguments = ''
+        }
+        $shortcut.IconLocation = "$ExePath,0"
+        $shortcut.WorkingDirectory = $env:USERPROFILE
+        $shortcut.Description = 'Hst Commander TUI'
+        $shortcut.Save()
+    }
+    finally
+    {
+        [Runtime.InteropServices.Marshal]::ReleaseComObject($shell) | Out-Null
+    }
+}
+
+function Remove-TuiShortcutAndProfile
+{
+    $shortcut = Get-TuiShortcutPath
+    if (Test-Path $shortcut)
+    {
+        Remove-Item -Force $shortcut
+    }
+    $fragmentDir = Get-TerminalFragmentDir
+    if (Test-Path $fragmentDir)
+    {
+        Remove-Item -Recurse -Force $fragmentDir
     }
 }
 
@@ -219,4 +427,5 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
     return $true
 }
 
-Install-HstCommander -InstallTui (-not $SmbOnly) -InstallSmb ($Smb -or $SmbOnly) -Tag $Version -Remove $Uninstall
+Install-HstCommander -InstallTui (-not $SmbOnly) -InstallSmb ($Smb -or $SmbOnly) -Tag $Version -Remove $Uninstall `
+    -Terminal (-not $NoTerminal) -InstallWt $InstallTerminal
