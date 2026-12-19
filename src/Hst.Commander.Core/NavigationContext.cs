@@ -1,4 +1,5 @@
-﻿using Hst.Commander.Core.Volumes;
+﻿using System.Runtime.ExceptionServices;
+using Hst.Commander.Core.Volumes;
 using Hst.Commander.Abstractions;
 
 namespace Hst.Commander.Core;
@@ -2213,8 +2214,8 @@ public sealed class NavigationContext : IDisposable
     }
 
     /// <summary>
-    ///     Runs a file operation, committing the cached writes of the shared images of its locations when it has
-    ///     stopped (see <see cref="SharedImages" />), also when it fails or is cancelled, so they are written while the
+    ///     Runs a file operation as a batch in the shared images of its locations, whose volumes defer their flushes
+    ///     while it runs, flushing them and committing the cached writes when it has stopped (see <see cref="SharedImages" />), also when it fails or is cancelled, so they are written while the
     ///     progress dialog is shown instead of after it's closed. Commits while the operation runs (when the cache is
     ///     filling up) and at the end report their progress to <paramref name="progress" />.
     /// </summary>
@@ -2224,6 +2225,7 @@ public sealed class NavigationContext : IDisposable
         foreach (var location in locations)
         {
             location.DiskWriteProgress = progress;
+            await location.BeginBatchAsync();
         }
 
         try
@@ -2232,25 +2234,34 @@ public sealed class NavigationContext : IDisposable
         }
         catch
         {
-            foreach (var location in locations)
-            {
-                try
-                {
-                    await location.CommitAsync();
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    // the error of the operation is shown; the writes stay cached for the next commit
-                }
-            }
-
+            // the error of the operation is shown; changes that can't be written are kept for the next flush
+            await EndBatchesAsync(locations);
             throw;
         }
 
+        if (await EndBatchesAsync(locations) is { } exception)
+        {
+            ExceptionDispatchInfo.Throw(exception);
+        }
+    }
+
+    /// <summary>Ends the file operation in all locations, returning the first error.</summary>
+    private static async Task<Exception?> EndBatchesAsync(IReadOnlyList<VolumeLocation> locations)
+    {
+        Exception? firstException = null;
         foreach (var location in locations)
         {
-            await location.CommitAsync();
+            try
+            {
+                await location.EndBatchAsync();
+            }
+            catch (Exception exception)
+            {
+                firstException ??= exception;
+            }
         }
+
+        return firstException;
     }
 
     private static OperationProgress<CopyProgress>? CreateOperationProgress(IProgress<CopyProgress>? progress) =>

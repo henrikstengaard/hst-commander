@@ -31,8 +31,14 @@ public sealed class VolumeLocation(IVolume volume, string path, IDisposable? res
         }
     }
 
-    /// <summary>Commits the cached writes of the shared image (see <see cref="SharedImageVolume.CommitAsync" />).</summary>
-    internal Task CommitAsync() => SharedImage?.CommitAsync() ?? Task.CompletedTask;
+    /// <summary>Starts a file operation in the shared image (see <see cref="SharedImageVolume.BeginBatchAsync" />).</summary>
+    internal Task BeginBatchAsync() => SharedImage?.BeginBatchAsync() ?? Task.CompletedTask;
+
+    /// <summary>
+    ///     Ends a file operation in the shared image, writing its changes (see
+    ///     <see cref="SharedImageVolume.EndBatchAsync" />).
+    /// </summary>
+    internal Task EndBatchAsync() => SharedImage?.EndBatchAsync() ?? Task.CompletedTask;
 
     public void Dispose() => resource?.Dispose();
 }

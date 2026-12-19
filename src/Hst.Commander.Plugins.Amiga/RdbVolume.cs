@@ -26,6 +26,7 @@ public class RdbVolume : IVolume, IDisposable
 
     private readonly Dictionary<int, AmigaFileSystemVolume> _mountedVolumes = new();
     private readonly HashSet<int> _unmountablePartitions = [];
+    private bool _deferFlush;
     private bool _inPartitionTable;
     private int? _partitionIndex;
 
@@ -182,7 +183,7 @@ public class RdbVolume : IVolume, IDisposable
 
         try
         {
-            return _mountedVolumes[partitionIndex] = await MountPartition(partitionIndex);
+            return await MountPartition(partitionIndex);
         }
         catch (IOException)
         {
@@ -276,18 +277,22 @@ public class RdbVolume : IVolume, IDisposable
         }
         else
         {
-            _mountedVolumes[partitionIndex] = await MountPartition(partitionIndex);
+            await MountPartition(partitionIndex);
         }
 
         _partitionIndex = partitionIndex;
     }
 
+    /// <summary>Mounts the file system of a partition and adds it to the mounted volumes.</summary>
     private async Task<AmigaFileSystemVolume> MountPartition(int partitionIndex)
     {
         var partitionBlock = _partitionBlocks[partitionIndex];
         try
         {
-            return await AmigaFileSystems.MountPartition(_stream, partitionBlock, GetPartitionName(partitionIndex));
+            var volume = await AmigaFileSystems.MountPartition(_stream, partitionBlock,
+                GetPartitionName(partitionIndex));
+            volume.SetDeferFlush(_deferFlush);
+            return _mountedVolumes[partitionIndex] = volume;
         }
         catch (Exception exception) when (exception is not IOException)
         {
@@ -326,6 +331,23 @@ public class RdbVolume : IVolume, IDisposable
 
     public Task<VolumeSpace?> GetSpace(CancellationToken cancellationToken = default) =>
         CurrentVolume?.GetSpace(cancellationToken) ?? Task.FromResult<VolumeSpace?>(null);
+
+    public void SetDeferFlush(bool deferFlush)
+    {
+        _deferFlush = deferFlush;
+        foreach (var volume in _mountedVolumes.Values)
+        {
+            volume.SetDeferFlush(deferFlush);
+        }
+    }
+
+    public async Task FlushAsync(CancellationToken cancellationToken = default)
+    {
+        foreach (var volume in _mountedVolumes.Values)
+        {
+            await volume.FlushAsync(cancellationToken);
+        }
+    }
 
     private static NotSupportedException PartitionsReadOnly() =>
         new("The partition list is read-only, open a partition to change its files");
