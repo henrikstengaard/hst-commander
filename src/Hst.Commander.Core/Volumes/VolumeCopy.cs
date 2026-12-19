@@ -392,11 +392,10 @@ public static class VolumeCopy
         {
             await using (destinationStream)
             {
-                var buffer = new byte[BufferSize];
                 int bytesRead;
-                while ((bytesRead = await sourceStream.ReadAsync(buffer, cancellationToken)) > 0)
+                while ((bytesRead = await sourceStream.ReadAsync(state.Buffer, cancellationToken)) > 0)
                 {
-                    await destinationStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+                    await destinationStream.WriteAsync(state.Buffer.AsMemory(0, bytesRead), cancellationToken);
                     state.AddBytes(bytesRead);
                 }
             }
@@ -555,6 +554,12 @@ public static class VolumeCopy
         private long _currentBytes;
         private long _copiedBytes;
         private int _copiedItems;
+
+        /// <summary>
+        /// Buffer used for all items: one for each would be a large object for each file, and collecting them makes
+        /// copying many small files slow.
+        /// </summary>
+        public byte[] Buffer { get; } = GC.AllocateUninitializedArray<byte>(BufferSize);
 
         public void StartItem(CopyItem item)
         {

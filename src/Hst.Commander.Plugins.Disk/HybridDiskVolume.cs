@@ -157,6 +157,22 @@ public sealed class HybridDiskVolume : IVolume, IDisposable
         _currentVolume?.SetAttributes(name, attributes, cancellationToken) ??
         throw ReadOnly();
 
+    public void SetDeferFlush(bool deferFlush)
+    {
+        foreach (var partitionTable in _partitionTables)
+        {
+            partitionTable.SetDeferFlush(deferFlush);
+        }
+    }
+
+    public async Task FlushAsync(CancellationToken cancellationToken = default)
+    {
+        foreach (var partitionTable in _partitionTables)
+        {
+            await partitionTable.FlushAsync(cancellationToken);
+        }
+    }
+
     private static NotSupportedException ReadOnly() =>
         new("The partition table list is read-only, open a partition to change its files");
 

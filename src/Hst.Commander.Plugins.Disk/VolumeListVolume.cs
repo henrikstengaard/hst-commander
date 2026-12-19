@@ -13,6 +13,7 @@ public abstract class VolumeListVolume : IVolume, IDisposable
 {
     private readonly Dictionary<int, IVolume> _mountedVolumes = new();
     private readonly HashSet<int> _unmountableVolumes = [];
+    private bool _deferFlush;
     private bool _inList;
     private int? _index;
 
@@ -88,13 +89,20 @@ public abstract class VolumeListVolume : IVolume, IDisposable
 
         try
         {
-            return _mountedVolumes[index] = await Mount(index, cancellationToken);
+            return await MountVolume(index, cancellationToken);
         }
         catch (IOException)
         {
             _unmountableVolumes.Add(index);
             return null;
         }
+    }
+
+    private async Task<IVolume> MountVolume(int index, CancellationToken cancellationToken)
+    {
+        var volume = await Mount(index, cancellationToken);
+        volume.SetDeferFlush(_deferFlush);
+        return _mountedVolumes[index] = volume;
     }
 
     public async Task ChangeDirectory(IEnumerable<string> pathComponents,
@@ -181,7 +189,7 @@ public abstract class VolumeListVolume : IVolume, IDisposable
         }
         else
         {
-            _mountedVolumes[index] = await Mount(index, cancellationToken);
+            await MountVolume(index, cancellationToken);
             _unmountableVolumes.Remove(index);
         }
 
@@ -227,6 +235,23 @@ public abstract class VolumeListVolume : IVolume, IDisposable
     public Task SetAttributes(string name, EntryAttributes attributes, CancellationToken cancellationToken = default) =>
         CurrentVolume?.SetAttributes(name, attributes, cancellationToken) ??
         throw new NotSupportedException(ReadOnlyMessage);
+
+    public void SetDeferFlush(bool deferFlush)
+    {
+        _deferFlush = deferFlush;
+        foreach (var volume in _mountedVolumes.Values)
+        {
+            volume.SetDeferFlush(deferFlush);
+        }
+    }
+
+    public async Task FlushAsync(CancellationToken cancellationToken = default)
+    {
+        foreach (var volume in _mountedVolumes.Values)
+        {
+            await volume.FlushAsync(cancellationToken);
+        }
+    }
 
     /// <summary>Disposes resources after the mounted volumes, e.g. the streams of the partitions.</summary>
     protected virtual void DisposeResources()

@@ -143,6 +143,10 @@ public class NestedVolume(IVolume volume) : IVolume
     public Task<Stream> OpenReadWrite(string name, CancellationToken cancellationToken = default) =>
         _currentVolume.OpenReadWrite(name, cancellationToken);
 
+    public void SetDeferFlush(bool deferFlush) => _currentVolume.SetDeferFlush(deferFlush);
+
+    public Task FlushAsync(CancellationToken cancellationToken = default) => _currentVolume.FlushAsync(cancellationToken);
+
     /// <summary>
     /// Name of the nested volume.
     /// </summary>
