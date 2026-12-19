@@ -1,5 +1,12 @@
 namespace Hst.Commander.Core.Tests;
 
+/// <summary>
+///     The log is static and also written by other tests (e.g. theme files that can't be read), which could have the log
+///     file open when these tests delete it, so they don't run in parallel with other tests.
+/// </summary>
+[CollectionDefinition(nameof(ErrorLog), DisableParallelization = true)]
+public class ErrorLogCollection;
+
 /// <summary>Tests of <see cref="ErrorLog" /> and <see cref="CrashMarker" />, which share the static log state.</summary>
 [Collection(nameof(ErrorLog))]
 public class GivenErrorLog : IDisposable
