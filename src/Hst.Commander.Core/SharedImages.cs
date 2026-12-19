@@ -13,7 +13,8 @@ namespace Hst.Commander.Core;
 ///     (<see cref="SharedImageVolume" />) with their own current directory. The file is closed when the last view is
 ///     disposed. A stream caching writes (<see cref="IWriteCache" />, e.g. a physical disk) is committed when the file
 ///     system is consistent: after an operation with no file open for writing, when the cache asks for it, or when
-///     nothing has been done for <see cref="IdleFlushDelay" />.
+///     nothing has been done for <see cref="IdleFlushDelay" />. During file operations (batches) the volume defers its
+///     flushes (<see cref="IVolume.SetDeferFlush" />), so it's always flushed before committing.
 /// </summary>
 internal static class SharedImages
 {
@@ -126,6 +127,9 @@ internal static class SharedImages
         private Timer? _idleFlushTimer;
         private bool _closed;
 
+        /// <summary>Number of file operations running, changed while holding <see cref="Lock" />.</summary>
+        private int _batches;
+
         public string Id { get; } = id;
 
         public IVolume Volume { get; } = volume;
@@ -151,19 +155,20 @@ internal static class SharedImages
         /// <summary>
         ///     Called holding <see cref="Lock" /> after an operation, when the file system is consistent unless a file is
         ///     open for writing: commits cached writes when the cache asks for it, otherwise they are committed when
-        ///     nothing has been done for <see cref="IdleFlushDelay" />.
+        ///     nothing has been done for <see cref="IdleFlushDelay" />, like changes the volume keeps during a batch.
         /// </summary>
         /// <param name="progress">Reports the progress of a commit, e.g. to the progress dialog of a copy.</param>
-        public void OperationCompleted(IProgress<DiskWriteProgress>? progress)
+        public async Task OperationCompletedAsync(IProgress<DiskWriteProgress>? progress)
         {
-            if (_closed || stream is not IWriteCache { HasCachedWrites: true } cache)
+            var cache = stream as IWriteCache;
+            if (_closed || (_batches == 0 && cache is not { HasCachedWrites: true }))
             {
                 return;
             }
 
-            if (cache.ShouldFlush && OpenWriteStreams == 0)
+            if (cache is { HasCachedWrites: true, ShouldFlush: true } && OpenWriteStreams == 0)
             {
-                Commit(cache, progress);
+                await FlushAndCommitAsync(progress);
                 return;
             }
 
@@ -172,17 +177,17 @@ internal static class SharedImages
         }
 
         /// <summary>
-        ///     Commits the cached writes when no file is open for writing, e.g. at the end of a copy, so they aren't
-        ///     written after the progress dialog is closed. Runs on the thread pool, like the operations.
+        ///     Starts a file operation changing many entries: the volume defers its flushes until all batches have ended
+        ///     (<see cref="EndBatchAsync" />), as flushing after each file makes copying many small files slow.
         /// </summary>
-        public Task CommitAsync(IProgress<DiskWriteProgress>? progress) => Task.Run(async () =>
+        public Task BeginBatchAsync() => Task.Run(async () =>
         {
             await Lock.WaitAsync();
             try
             {
-                if (!_closed && OpenWriteStreams == 0 && stream is IWriteCache { HasCachedWrites: true } cache)
+                if (_batches++ == 0)
                 {
-                    Commit(cache, progress);
+                    Volume.SetDeferFlush(true);
                 }
             }
             finally
@@ -190,6 +195,44 @@ internal static class SharedImages
                 Lock.Release();
             }
         });
+
+        /// <summary>
+        ///     Ends a file operation: flushes the volume and commits the cached writes when no file is open for writing,
+        ///     so they aren't written after the progress dialog is closed. Runs on the thread pool, like the operations.
+        /// </summary>
+        public Task EndBatchAsync(IProgress<DiskWriteProgress>? progress) => Task.Run(async () =>
+        {
+            await Lock.WaitAsync();
+            try
+            {
+                if (--_batches == 0)
+                {
+                    Volume.SetDeferFlush(false);
+                }
+
+                if (!_closed && OpenWriteStreams == 0)
+                {
+                    await FlushAndCommitAsync(progress);
+                }
+            }
+            finally
+            {
+                Lock.Release();
+            }
+        });
+
+        /// <summary>
+        ///     Writes the changes the volume keeps, so the file system in the stream is consistent, and then commits the
+        ///     cached writes of the stream. Called holding <see cref="Lock" /> with no file open for writing.
+        /// </summary>
+        private async Task FlushAndCommitAsync(IProgress<DiskWriteProgress>? progress)
+        {
+            await Volume.FlushAsync();
+            if (stream is IWriteCache { HasCachedWrites: true } cache)
+            {
+                Commit(cache, progress);
+            }
+        }
 
         private static void Commit(IWriteCache cache, IProgress<DiskWriteProgress>? progress)
         {
@@ -219,9 +262,9 @@ internal static class SharedImages
             try
             {
                 // a file open for writing flushes when it's closed
-                if (!_closed && OpenWriteStreams == 0 && stream is IWriteCache { HasCachedWrites: true } cache)
+                if (!_closed && OpenWriteStreams == 0)
                 {
-                    cache.Commit();
+                    await FlushAndCommitAsync(null);
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -281,11 +324,20 @@ internal sealed class SharedImageVolume : IVolume, IDisposable
     /// </summary>
     public IProgress<DiskWriteProgress>? DiskWriteProgress { get; set; }
 
-    /// <summary>Commits the cached writes of the image (see <see cref="SharedImages.SharedImage.CommitAsync" />).</summary>
-    public Task CommitAsync()
+    /// <summary>Starts a file operation (see <see cref="SharedImages.SharedImage.BeginBatchAsync" />).</summary>
+    public Task BeginBatchAsync()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _image.CommitAsync(DiskWriteProgress);
+        return _image.BeginBatchAsync();
+    }
+
+    /// <summary>
+    ///     Ends a file operation, writing its changes (see <see cref="SharedImages.SharedImage.EndBatchAsync" />).
+    /// </summary>
+    public Task EndBatchAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _image.EndBatchAsync(DiskWriteProgress);
     }
 
     public async IAsyncEnumerable<IEntry> ListEntries(
@@ -392,7 +444,7 @@ internal sealed class SharedImageVolume : IVolume, IDisposable
     ///     Runs an operation on the shared volume in the view's current directory, holding the image's lock. It runs on
     ///     the thread pool, so the lock is never held by work waiting for a UI thread, which may be blocked waiting for
     ///     the lock (<see cref="SharedImages.SharedImage.Close" /> and the synchronous members of the streams). Cached
-    ///     writes may be flushed after the operation (<see cref="SharedImages.SharedImage.OperationCompleted" />).
+    ///     writes may be flushed after the operation (<see cref="SharedImages.SharedImage.OperationCompletedAsync" />).
     /// </summary>
     private Task<T> RunAsync<T>(Func<IVolume, Task<T>> operation, CancellationToken cancellationToken)
     {
@@ -410,7 +462,7 @@ internal sealed class SharedImageVolume : IVolume, IDisposable
                 }
 
                 var result = await operation(volume);
-                _image.OperationCompleted(DiskWriteProgress);
+                await _image.OperationCompletedAsync(DiskWriteProgress);
                 return result;
             }
             finally
@@ -532,12 +584,12 @@ internal sealed class SharedImageVolume : IVolume, IDisposable
             }, cancellationToken);
 
         /// <summary>Called holding the lock when disposed: the file system is consistent again after a file is written.</summary>
-        private void Closed()
+        private async Task ClosedAsync()
         {
             if (isWrite)
             {
                 image.OpenWriteStreams--;
-                image.OperationCompleted(diskWriteProgress);
+                await image.OperationCompletedAsync(diskWriteProgress);
             }
         }
 
@@ -554,7 +606,8 @@ internal sealed class SharedImageVolume : IVolume, IDisposable
                     }
                     finally
                     {
-                        Closed();
+                        // run on the thread pool, as this may be a blocked UI thread
+                        Task.Run(ClosedAsync).GetAwaiter().GetResult();
                     }
 
                     return true;
@@ -577,7 +630,7 @@ internal sealed class SharedImageVolume : IVolume, IDisposable
                     }
                     finally
                     {
-                        Closed();
+                        await ClosedAsync();
                     }
 
                     return true;

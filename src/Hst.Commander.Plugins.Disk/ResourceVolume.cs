@@ -27,6 +27,10 @@ internal sealed class ResourceVolume(IVolume volume, IDisposable resource) : IVo
     public Task<Stream> OpenReadWrite(string name, CancellationToken cancellationToken = default) =>
         volume.OpenReadWrite(name, cancellationToken);
 
+    public void SetDeferFlush(bool deferFlush) => volume.SetDeferFlush(deferFlush);
+
+    public Task FlushAsync(CancellationToken cancellationToken = default) => volume.FlushAsync(cancellationToken);
+
     public Task CreateContainer(string name, CancellationToken cancellationToken = default) =>
         volume.CreateContainer(name, cancellationToken);
 

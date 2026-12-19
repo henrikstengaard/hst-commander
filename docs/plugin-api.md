@@ -122,6 +122,10 @@ Paths are relative to `src/`. Part of the agent docs, see [`src/agents.md`](../s
 - A plugin references only Abstractions. Plugins can't use each other's types, because each loads in its own load context, so they work together through `IPluginHost`.
 - `ThirdPartyNotices` (optional, default null): the copyright notices and licenses of the third-party components the plugin uses, shown in Help > About > Licenses while it's loaded, e.g. the SMB plugin returns SMBLibrary's notice with the LGPL and GPL texts (an embedded resource). A plugin throwing from it is left out of the list.
 
+### Deferring flushes
+
+- A volume keeping changes in memory, which it normally writes after each operation, can implement `IVolume.SetDeferFlush` and `IVolume.FlushAsync` (plugin API 1.8, both do nothing by default). During a copy, move or delete Hst Commander defers flushes, so the same blocks are written fewer times, and calls `FlushAsync` at the end and before committing an `IWriteCache`. The volume should still flush itself now and then. A volume wrapping others passes both on to all of them, also to those mounted later, see [Writable images](volumes.md#writable-images).
+
 ### IWriteCache
 
 - A stream returned by `IVolume.OpenReadWrite` can implement it when it caches writes, e.g. `CachedDiskStream` of the PhysicalDisk plugin. `HasCachedWrites` tells whether writes are waiting and `ShouldFlush` asks to be committed soon. Hst Commander calls `Commit` on a shared writable image's stream when its file system is consistent, see [Writable images](volumes.md#writable-images). `Stream.Flush` shouldn't write the cached writes, as file systems flush their stream after each change (e.g. PFS3); the stream writes by itself only when its cache is full and when it's disposed.

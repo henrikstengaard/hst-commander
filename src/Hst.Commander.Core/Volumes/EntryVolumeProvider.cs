@@ -72,4 +72,8 @@ public class EntryVolumeProvider(IEntry entry, IVolume volumeProvider) : IVolume
 
     public Task<Stream> OpenReadWrite(string name, CancellationToken cancellationToken = default) =>
         volumeProvider.OpenReadWrite(name, cancellationToken);
+
+    public void SetDeferFlush(bool deferFlush) => volumeProvider.SetDeferFlush(deferFlush);
+
+    public Task FlushAsync(CancellationToken cancellationToken = default) => volumeProvider.FlushAsync(cancellationToken);
 }

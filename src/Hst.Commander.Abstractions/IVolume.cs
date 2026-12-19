@@ -171,4 +171,23 @@ public interface IVolume
     /// <param name="cancellationToken"></param>
     Task<Stream> OpenReadWrite(string name, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Opening for reading and writing is not supported");
+
+    /// <summary>
+    /// Turns deferring flushes on or off. A file system keeping changes in memory normally writes them after each
+    /// operation; while deferring, e.g. when many files are copied, it may keep them until <see cref="FlushAsync" /> to
+    /// write the same blocks fewer times. It should still write them itself now and then, so little is lost in a crash.
+    /// Turning it off doesn't flush. A volume wrapping other volumes passes it on to all of them, also those opened
+    /// later. Does nothing by default, for volumes writing their changes right away (plugin API 1.8).
+    /// </summary>
+    /// <param name="deferFlush">True to defer flushes.</param>
+    void SetDeferFlush(bool deferFlush)
+    {
+    }
+
+    /// <summary>
+    /// Writes changes kept in memory because flushes are deferred (<see cref="SetDeferFlush" />), called when no file
+    /// is open for writing. Does nothing when there are none, and by default (plugin API 1.8).
+    /// </summary>
+    /// <param name="cancellationToken"></param>
+    Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

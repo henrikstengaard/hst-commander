@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Hst.Amiga.FileSystems;
 using Hst.Amiga.FileSystems.Exceptions;
@@ -11,15 +12,29 @@ namespace Hst.Commander.Plugins.Amiga;
 
 /// <summary>
 /// Volume browsing an Amiga file system (Fast File System, PFS3 or Smart File System) of an adf or a partition of a rigid disk block,
-/// writable when mounted from a writable stream. Changes are flushed after each operation. Amiga dates are in local
+/// writable when mounted from a writable stream. Changes are flushed after each operation, or after several while
+/// deferring flushes (see <see cref="SetDeferFlush" />). Amiga dates are in local
 /// time and names are case-insensitive. Errors of the file system are thrown as <see cref="IOException" />.
 /// </summary>
 public class AmigaFileSystemVolume : IVolume, IDisposable
 {
+    /// <summary>
+    /// Changes flushed at once at most while deferring flushes. PFS3 writes changed blocks to new places and only
+    /// frees the old ones when flushed, so without a limit it could run out of blocks for directories.
+    /// </summary>
+    internal const int MaxDeferredChanges = 100;
+
+    /// <summary>Time after which changes are flushed by the next one while deferring flushes.</summary>
+    private static readonly TimeSpan MaxDeferTime = TimeSpan.FromSeconds(2);
+
     private readonly IFileSystemVolume _fileSystemVolume;
     private readonly bool _isWritable;
     private readonly int _maxNameLength;
     private List<string> _currentPathComponents = [];
+    private bool _deferFlush;
+    private int _deferredChanges;
+    private long _firstDeferredChange;
+    private int _openWriteStreams;
 
     /// <param name="name">Name of the volume.</param>
     /// <param name="fileSystemVolume">Mounted file system at its root, disposed with the volume.</param>
@@ -143,7 +158,8 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
         }
 
         var stream = await Run(() => _fileSystemVolume.OpenFile(name, AmigaFileMode.Write, true, true));
-        return new FlushingStream(stream, _fileSystemVolume);
+        _openWriteStreams++;
+        return new FlushingStream(stream, this);
     }
 
     public async Task CreateContainer(string name, CancellationToken cancellationToken = default)
@@ -162,7 +178,7 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
         }
 
         await Run(() => _fileSystemVolume.CreateDirectory(name));
-        await Flush();
+        await Changed();
     }
 
     public async Task Delete(string name, CancellationToken cancellationToken = default)
@@ -171,7 +187,7 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
 
         var entry = await FindEntry(name) ?? throw new FileNotFoundException($"Entry '{name}' not found");
         await Run(() => _fileSystemVolume.Delete(entry.Name, true));
-        await Flush();
+        await Changed();
     }
 
     public async Task Rename(string name, string newName, CancellationToken cancellationToken = default)
@@ -202,7 +218,7 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
             await Run(() => _fileSystemVolume.Rename(entry.Name, newName));
         }
 
-        await Flush();
+        await Changed();
     }
 
     private async Task<string> GetTemporaryName()
@@ -224,7 +240,7 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
 
         var entry = await FindEntry(name) ?? throw new FileNotFoundException($"Entry '{name}' not found");
         await Run(() => _fileSystemVolume.SetDate(entry.Name, ToAmigaDate(modifiedDate)));
-        await Flush();
+        await Changed();
     }
 
     public Task<bool> SupportsAmigaMetadata(CancellationToken cancellationToken = default) => Task.FromResult(true);
@@ -248,7 +264,7 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
         await Run(() => _fileSystemVolume.SetProtectionBits(entry.Name,
             ProtectionBitsConverter.ToProtectionBits(metadata.ProtectionBits)));
         await Run(() => _fileSystemVolume.SetComment(entry.Name, comment));
-        await Flush();
+        await Changed();
     }
 
     /// <summary>Maximum length of comments in Amiga file systems.</summary>
@@ -291,12 +307,33 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
                 FromAmigaDate(entry.Date), metadata);
     }
 
-    /// <summary>Finds an entry in the current directory, case-insensitive like Amiga file systems.</summary>
+    /// <summary>
+    /// Finds an entry in the current directory, case-insensitive like Amiga file systems. The file system looks up the
+    /// name, as listing a large directory for each file copied into it is slow.
+    /// </summary>
     private async Task<AmigaEntry?> FindEntry(string name)
     {
-        if (name.IndexOfAny(['/', ':']) >= 0)
+        if (name.Length == 0 || name.IndexOfAny(['/', ':']) >= 0)
         {
             return null;
+        }
+
+        // Hst.Amiga doesn't look up names with a backslash, which Amiga names can have
+        if (!name.Contains('\\'))
+        {
+            var foundEntry = (await Run(() => _fileSystemVolume.FindEntry(name))).Entry;
+
+            // PFS3 cuts off long names, so it finds another entry starting with the name's first characters
+            if (foundEntry == null || !foundEntry.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            // only listing resolves what links link to
+            if (foundEntry.Type is AmigaEntryType.Dir or AmigaEntryType.File)
+            {
+                return foundEntry;
+            }
         }
 
         var entries = await Run(() => _fileSystemVolume.ListEntries());
@@ -339,7 +376,52 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
         }
     }
 
-    private Task Flush() => Run(() => _fileSystemVolume.Flush());
+    public void SetDeferFlush(bool deferFlush) => _deferFlush = deferFlush;
+
+    public Task FlushAsync(CancellationToken cancellationToken = default) =>
+        _deferredChanges > 0 ? Flush() : Task.CompletedTask;
+
+    /// <summary>
+    /// Called after a change: flushes the file system, or while deferring flushes only after several changes or some
+    /// time and when no file is open for writing.
+    /// </summary>
+    private Task Changed()
+    {
+        if (_deferredChanges++ == 0)
+        {
+            _firstDeferredChange = Stopwatch.GetTimestamp();
+        }
+
+        return _deferFlush && (_openWriteStreams > 0 || (_deferredChanges < MaxDeferredChanges &&
+                                                         Stopwatch.GetElapsedTime(_firstDeferredChange) < MaxDeferTime))
+            ? Task.CompletedTask
+            : Flush();
+    }
+
+    private async Task Flush()
+    {
+        await Run(() => _fileSystemVolume.Flush());
+
+        // kept when flushing fails, so the next flush tries again
+        _deferredChanges = 0;
+    }
+
+    /// <summary>Closes a file written, which is a change also when closing it fails.</summary>
+    private async Task CloseWriteStream(Stream stream)
+    {
+        _openWriteStreams--;
+        try
+        {
+            await stream.DisposeAsync();
+        }
+        catch
+        {
+            _deferredChanges++;
+            throw;
+        }
+
+        await Changed();
+    }
 
     /// <summary>Runs a file system operation, throwing its errors as <see cref="IOException" />.</summary>
     private static async Task Run(Func<Task> operation)
@@ -398,8 +480,10 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
         AmigaMetadata? IEntry.AmigaMetadata => AmigaMetadata;
     }
 
-    /// <summary>Stream writing a file, flushing the file system when closed, e.g. caches of PFS3.</summary>
-    private sealed class FlushingStream(Stream stream, IFileSystemVolume fileSystemVolume) : Stream
+    /// <summary>
+    /// Stream writing a file, flushing the file system when closed, e.g. caches of PFS3 (see <see cref="Changed" />).
+    /// </summary>
+    private sealed class FlushingStream(Stream stream, AmigaFileSystemVolume volume) : Stream
     {
         private bool _disposed;
 
@@ -433,11 +517,7 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
             if (disposing && !_disposed)
             {
                 _disposed = true;
-                RunBlocking(async () =>
-                {
-                    await stream.DisposeAsync();
-                    await fileSystemVolume.Flush();
-                });
+                RunBlocking(() => volume.CloseWriteStream(stream));
             }
 
             base.Dispose(disposing);
@@ -448,8 +528,7 @@ public class AmigaFileSystemVolume : IVolume, IDisposable
             if (!_disposed)
             {
                 _disposed = true;
-                await stream.DisposeAsync();
-                await fileSystemVolume.Flush();
+                await volume.CloseWriteStream(stream);
             }
 
             await base.DisposeAsync();
