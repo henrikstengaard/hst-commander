@@ -311,7 +311,7 @@ dotnet test src/Hst.Commander.Core.Tests/Hst.Commander.Core.Tests.csproj --logge
 | `System.Linq.Async` | 6.0.1 | `Hst.Commander.Core` — async LINQ |
 | `Hst.Compression` | 1.0.105 | `Hst.Commander.Plugins.LhaLzx` — lha and lzx archive reading, lha archive writing (Amiga entries) |
 | `SharpCompress` | 0.50.8 | `Hst.Commander.Plugins.Archives` — rar, 7z and tar archive reading, xz, bzip2, zstd, LZW (.Z) and deflate (checking gzip members) decompression |
-| `Hst.Amiga` | 1.0.298 | `Hst.Commander.Plugins.Amiga` — Amiga rigid disk block, Fast File System, PFS3 and Smart File System reading and writing, .info icons; `Hst.Commander.Core` — UAE metadata (UAEFSDB and metafiles) |
+| `Hst.Amiga` | 1.0.299 | `Hst.Commander.Plugins.Amiga` — Amiga rigid disk block, Fast File System, PFS3 and Smart File System reading and writing, .info icons; `Hst.Commander.Core` — UAE metadata (UAEFSDB and metafiles) |
 | `LTRData.DiscUtils.Vhd` | 1.0.90 | `Hst.Commander.Plugins.Amiga`, `Hst.Commander.Plugins.Disk` — vhd images |
 | `LTRData.DiscUtils.Core`, `.Fat`, `.ExFat`, `.Ntfs`, `.Ext`, `.Xfs`, `.Btrfs`, `.HfsPlus`, `.SquashFs`, `.Udf` | 1.0.90 | `Hst.Commander.Plugins.Disk` — MBR/GPT partition tables, FAT, exFAT and NTFS reading and writing, ext2/3/4, XFS, Btrfs (with `ZstdSharp.Port`, `lzo.net`), HFS+, SquashFS and UDF reading |
 | `LTRData.DiscUtils.Vhdx`, `.Vdi`, `.Dmg` | 1.0.90 | `Hst.Commander.Plugins.Disk` — VHDX and VDI images (read and write), DMG images (read, with `LzfseSharp`) |
