@@ -184,11 +184,13 @@ public class GivenDiskTestImages
         await Assert.ThrowsAsync<IOException>(() => ReadTextAsync(volume, "compressed.txt"));
     }
 
-    [Fact]
-    public async Task When_SquashFsImageIsOpened_Then_FilesAreRead()
+    [Theory]
+    [InlineData("squashfs-gzip.img.gz")]
+    [InlineData("squashfs-xz.img.gz")]
+    public async Task When_SquashFsImageIsOpened_Then_FilesAreRead(string fileName)
     {
         // arrange
-        await using var stream = await DiskTestData.OpenGzippedImage("squashfs-gzip.img.gz");
+        await using var stream = await DiskTestData.OpenGzippedImage(fileName);
 
         // act
         var isMatch = await _fileSystemProvider.IsMatch("squashfs.img", stream);
@@ -200,11 +202,36 @@ public class GivenDiskTestImages
         await AssertFilesAsync(volume, "squashfs");
     }
 
+    [Fact]
+    public async Task When_XzBlockOfSquashFsImageIsDamaged_Then_IOExceptionIsThrown()
+    {
+        // arrange
+        await using var image = await DiskTestData.OpenGzippedImage("squashfs-xz.img.gz");
+        using var stream = new MemoryStream();
+        await image.CopyToAsync(stream);
+        var bytes = stream.GetBuffer().AsSpan(0, (int)stream.Length);
+        var xzMagic = new byte[] { 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00 };
+        var damagedBlocks = 0;
+        for (var offset = 0; bytes[offset..].IndexOf(xzMagic) is var index and >= 0; offset += index + xzMagic.Length)
+        {
+            // compressed data after the headers of the stream (12 bytes) and the block
+            bytes.Slice(offset + index + 28, 8).Fill(0xFF);
+            damagedBlocks++;
+        }
+
+        // act & assert
+        Assert.NotEqual(0, damagedBlocks);
+        await Assert.ThrowsAsync<IOException>(async () =>
+        {
+            using var volume = (DiscFileSystemVolume)await _fileSystemProvider.CreateVolume(stream);
+            await AssertFilesAsync(volume, "squashfs");
+        });
+    }
+
     [Theory]
-    [InlineData("squashfs-xz.img.gz")]
     [InlineData("squashfs-zstd.img.gz")]
     [InlineData("squashfs-lzo.img.gz")]
-    public async Task When_SquashFsImageIsCompressedWithoutGzip_Then_OpeningItFails(string fileName)
+    public async Task When_SquashFsImageIsCompressedWithoutGzipOrXz_Then_OpeningItFails(string fileName)
     {
         // arrange
         await using var stream = await DiskTestData.OpenGzippedImage(fileName);
@@ -214,7 +241,7 @@ public class GivenDiskTestImages
         stream.Position = 0;
 
         // assert
-        // DiscUtils.SquashFs 1.0.90 only reads gzip (zlib) compressed SquashFS ("Unsupported compression")
+        // DiscUtils.SquashFs 1.0.90 only reads gzip (zlib) compressed SquashFS ("Unsupported compression"), xz is added by the plugin
         Assert.True(isMatch);
         await Assert.ThrowsAsync<IOException>(async () =>
         {

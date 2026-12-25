@@ -67,7 +67,7 @@ Paths are relative to `src/`. Part of the agent docs, see [`src/agents.md`](../s
 - Other file-management operations (e.g. creating a new file with Shift+F4); changing the viewer's encoding and going to an offset; changing the editor's encoding and line breaks.
 - Writing to images other than Amiga adf, RDB and partition images, FAT, exFAT and NTFS images (also in VHD, VHDX and VDI images) and zip and lha archives; ISO images, lzx, rar, 7z and tar archives and gzip, xz, bzip2, zstd and compress (.Z) files are read-only, as are Amiga images inside other images.
 - Writing an image file to a physical disk (the physical disk list is read-only).
-- Changing RDB, MBR and GPT partitions, other Amiga file systems (e.g. SFS\2), writing ext2/3/4, XFS, Btrfs, HFS+, SquashFS and UDF, SquashFS compressed with other than gzip, zstd compressed Btrfs files, APFS, Apple partition maps, differencing VHDX and VDI images and vmdk images.
+- Changing RDB, MBR and GPT partitions, other Amiga file systems (e.g. SFS\2), writing ext2/3/4, XFS, Btrfs, HFS+, SquashFS and UDF, SquashFS compressed with other than gzip or xz, zstd compressed Btrfs files, APFS, Apple partition maps, differencing VHDX and VDI images and vmdk images.
 - Unloading or reloading plugins while running, and a list of loaded plugins in the UI.
 - SMB 1 servers, SMB ports other than 445 and browsing the servers of the network. SMB credentials are only remembered with bookmarks.
 - Implicit FTPS (port 990), SFTP login with private keys, asking before trusting a new server key, and writable images on FTP and SFTP servers.

@@ -128,8 +128,8 @@ internal static class FileSystems
                 Btrfs => new DiscFileSystemVolume(name, new BtrfsFileSystem(stream), true, resource: resource),
                 HfsPlus => new DiscFileSystemVolume(name, new HfsPlusFileSystem(stream), resource: resource),
                 Hfsx => new DiscFileSystemVolume(name, new HfsPlusFileSystem(stream), true, resource: resource),
-                SquashFs => new DiscFileSystemVolume(name, new SquashFileSystemReader(stream), true,
-                    resource: resource),
+                SquashFs => new DiscFileSystemVolume(name, new SquashFileSystemReader(stream,
+                    SquashFsDecompressor.CreateReaderOptions()), true, resource: resource),
                 Udf => new DiscFileSystemVolume(name, new UdfReader(stream), resource: resource),
                 _ => throw new ArgumentOutOfRangeException(nameof(fileSystemName), fileSystemName, null)
             };
