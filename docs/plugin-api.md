@@ -67,7 +67,8 @@ Paths are relative to `src/`. Part of the agent docs, see [`src/agents.md`](../s
 
 ### IContentVolumeCreator
 
-- An `IVolumeCreator` filling the new volume with entries, for volumes that can't be written afterwards, e.g. SquashFS (plugin API 1.9). Its `Create` also gets the source volume, which nothing else uses meanwhile, the entries in its current directory (the marked ones, or all when none are marked) and a progress receiving `VolumeCreatorProgress`; Hst Commander adds the speed and time left. `IVolumeCreator.Create` creates an empty volume.
+- An `IVolumeCreator` filling the new volume with entries, e.g. an archive or SquashFS (plugin API 1.9). Its `Create` also gets the source volume, which nothing else uses meanwhile, the entries in its current directory (the marked ones, or all when none are marked) and a progress receiving `VolumeCreatorProgress`; Hst Commander adds the speed and time left. `IVolumeCreator.Create` creates an empty volume. With `StoresAmigaMetadata`, entries of a source not storing Amiga metadata have the names, protection bits and comments of their UAE metadata.
+- `VolumeCreatorSource` helps creators adding entries one after the other: `ListAsync` lists them with everything in them (directories first, files in the order the source reads them fastest) and `OpenReadAsync` opens a file as a seekable stream reporting the progress and stopping when cancelled.
 
 ### IIconProvider
 

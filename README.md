@@ -41,7 +41,7 @@ Hst Commander comes with two front-ends that have the same functionality:
 - The clipboard (Ctrl+C, Ctrl+X, Ctrl+V), also with Explorer and other applications, including entries inside images.
 - Drag and drop with other applications and between the panes (GUI).
 - Keeping Amiga names, protection bits and comments when copying between Amiga volumes, and storing them as UAE metadata (UAEFSDB or FS-UAE metafiles) on other volumes.
-- Creating volumes with F9: empty, formatted or bootable Amiga disk files, exFAT file systems as sparse files, empty zip and lha archives, and compressed SquashFS images (.sqxz) of the marked or all entries.
+- Creating volumes with F9: empty, formatted or bootable Amiga disk files, exFAT file systems as sparse files, and zip and lha archives and compressed SquashFS images (.sqxz) of the marked or all entries.
 - Searching by name (wildcards or regular expressions) and contents (text, regular expressions or hex values), optionally inside images and archives, and quick search in a pane by typing.
 - Selecting entries one by one, as a group with wildcards or regular expressions, or inverting the selection, and sorting by name, size or date.
 - Properties of files, directories, partitions and drives, with the contents counted in the background, and changing attributes, Amiga protection bits, comments and icon tooltypes.
