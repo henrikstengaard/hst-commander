@@ -13,7 +13,8 @@ public sealed class CreateVolumeFieldsDialog : TuiDialog
 {
     private readonly TextField _fileNameField;
 
-    public CreateVolumeFieldsDialog(IVolumeCreator creator, VolumeCreatorInput? previousInput, TuiPalette palette)
+    public CreateVolumeFieldsDialog(IVolumeCreator creator, VolumeCreatorInput? previousInput, TuiPalette palette,
+        string? contentsText = null)
     {
         Title = $"Create {creator.Name}";
         Width = Dim.Percent(50);
@@ -28,6 +29,12 @@ public sealed class CreateVolumeFieldsDialog : TuiDialog
         var checkBoxes = new Dictionary<string, CheckBox>();
         var dependents = new List<(VolumeCreatorField Field, View[] Views)>();
         var y = 4;
+        if (contentsText != null)
+        {
+            Add(new Label { X = 1, Y = y, Width = Dim.Fill(1), Text = contentsText });
+            y += 2;
+        }
+
         var lastIsCheckBox = false;
         foreach (var field in creator.Fields)
         {

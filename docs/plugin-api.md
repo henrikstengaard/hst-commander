@@ -65,6 +65,10 @@ Paths are relative to `src/`. Part of the agent docs, see [`src/agents.md`](../s
 - `CreatesSparseFile` true asks for a sparse file (e.g. a large disk image that is mostly empty); `Create` then sets the stream's length and only writes what isn't zeros.
 - The volume creators of all plugins are listed in `VolumeProviders.Creators`, in plugin order. See [Creating volumes](file-operations.md#creating-volumes).
 
+### IContentVolumeCreator
+
+- An `IVolumeCreator` filling the new volume with entries, for volumes that can't be written afterwards, e.g. SquashFS (plugin API 1.9). Its `Create` also gets the source volume, which nothing else uses meanwhile, the entries in its current directory (the marked ones, or all when none are marked) and a progress receiving `VolumeCreatorProgress`; Hst Commander adds the speed and time left. `IVolumeCreator.Create` creates an empty volume.
+
 ### IIconProvider
 
 - `GetIconFileName(name)` finds an icon file by name only (`file.info` for both `file` and `file.info`); `GetVolumeIconFileName` gives the icon file inside a volume entry (e.g. `Disk.info`).

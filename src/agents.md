@@ -53,7 +53,7 @@ src/
   Hst.Commander.Plugins.Zip/    Zip archives, writable zip archives and the zip F9 creator (default plugin)
   Hst.Commander.Plugins.LhaLzx/ Lha and lzx archives, writable lha archives and the lha F9 creator (default plugin)
   Hst.Commander.Plugins.Archives/ Rar, 7z and tar archives and gzip, xz, bzip2, zstd and compress (.Z) files, including compressed tar (default plugin)
-  Hst.Commander.Plugins.Disk/   MBR/GPT disk images (raw, VHD, VHDX, VDI, DMG) with FAT/exFAT/NTFS and read-only ext/XFS/Btrfs/HFS+/SquashFS/UDF partitions, hybrid MBR/RDB disks, unpartitioned file systems and the exFAT F9 creator (default plugin)
+  Hst.Commander.Plugins.Disk/   MBR/GPT disk images (raw, VHD, VHDX, VDI, DMG) with FAT/exFAT/NTFS and read-only ext/XFS/Btrfs/HFS+/SquashFS/UDF partitions, hybrid MBR/RDB disks, unpartitioned file systems and the exFAT and SquashFS F9 creators (default plugin)
   Hst.Commander.Plugins.Amiga/  Writable adf, RDB and partition images, .info icons, Workbench navigation mode, Amiga images, comment and tooltypes properties tabs, protection bits and attributes / protection bits pane columns (default plugin)
   Hst.Commander.Plugins.PhysicalDisk/ Internal and external physical disks on Windows, Linux and macOS (default plugin)
   Hst.Commander.Plugins.Ftp/    FTP, FTPS and SFTP servers (default plugin)
@@ -84,6 +84,7 @@ src/
         |                           SharpCompressVolume]  <- Hst.Commander.Plugins.Archives
         |                          [DiskPlugin, DiskFileVolumeProvider, VirtualDisks,
         |                           FileSystemFileVolumeProvider, ExFatVolumeCreator,
+        |                           SquashFsVolumeCreator, SquashFsWriter,
         |                           ExFatFormatter,
         |                           PartitionTableVolume, HybridDiskVolume,
         |                           DiscFileSystemVolume]  <- Hst.Commander.Plugins.Disk
@@ -130,6 +131,7 @@ All are in `Hst.Commander.Abstractions`; see [`docs/plugin-api.md`](../docs/plug
 | `ILocationVolumeProvider` | A volume provider asking for a location when chosen (e.g. an SMB path); `Connect` returns a `VolumeConnection` or throws `CredentialsRequiredException` to ask for a user name and password |
 | `IFileVolumeProvider` | Opens files as volumes (images), detected by magic signature with `IsMatch`; `CreateVolume(name, stream)` also gets the file's name; `CanWrite` for writable images |
 | `IVolumeCreator` | Creates a new volume file (F9) from input fields |
+| `IContentVolumeCreator` | An `IVolumeCreator` filling the volume with the marked or all entries, with progress (e.g. SquashFS) |
 | `IIconProvider` | Reads icons from icon files next to entries (e.g. `.info`) |
 | `INavigationMode` | Lays out a directory as icons at positions in the GUI (e.g. Workbench) |
 | `IImageProvider` | Reads the images of a file for the viewer (F3) |
@@ -199,7 +201,7 @@ These apply across features and aren't obvious from a single file:
 - FTP plugin: `Hst.Commander.Plugins.Ftp`
 - Directory Opus plugin: `Hst.Commander.Plugins.DirectoryOpus`
 - SMB plugin: `Hst.Commander.Plugins.Smb`
-- Core: `Hst.Commander.Core` (`AppInfo`, `CrashHandler`, `CrashMarker`, `ErrorLog`, `ErrorReport`, `EditorDocument`, `EditorKind`, `EditorSearch`, `EditorSession`, `EmbeddedIconReader`, `EnterFileAction`, `ExternalEditFile`, `ExternalEditor`, `Elevation`, `DroppedEntries`, `EntryProperties`, `EntryColumns`, `EntryColumnContext`, `ColumnListEditor`, `FileSystemDetails`, `IconImage`, `ListingProgress`, `NavigationContext`, `NameFilter`, `EntrySort`, `PluginHost`, `PluginLoader`, `Plugins`, `IProgressIndicator`, `ITaskbarProgress`, `TaskbarProgressReporter`, `TaskbarProgressState`, `TerminalProgress`, `SelectGroupOptions`, `MarkDrag`, `PaneSelectionModes`, `SearchOptions`, `SearchResult`, `SearchResultSort`, `SearchProgress`, `QuickSearch`, `ContentMatcher`, `FileStarter`, `ImagePixels`, `SettingsPaths`, `SizeFormatter`, `StandardImageProvider`, `StartupOptions`, `PaneStartup`, `PaneLocations`, `PathText`, `UaeMetadataFormat`, `ViewerDocument`, `ViewerSession`, `WindowsIconImageProvider`, `VolumeConnector`, `VolumeDragSource`, `CredentialsRequest`, `ConnectionRequest`, `LocationConnection`, `Bookmark`, `BookmarkChanges`, `BookmarkStore`, `BookmarkOpener`, `VolumeChoice`, `ICredentialStore`, `CredentialStores`, `Licenses`, `LicenseNotice`, `VolumeCreation`, `VolumeCreatorInput`, `VolumeCreatorSizeInput`, `SizeUnit`, `SparseFile`, `Themes`, `ThemeChoice`, `JsonTheme`, `ThemeColor`, `FunctionKeyBar`, `ButtonPanelEditor`, `FontDownloader`, `EntryClipboard`, `PasteSource`, `WindowsFileClipboard`, `WindowsVirtualFileDrag`, `CommandLine`, `CommandPalette`, `PaletteCommand`, `PaletteRow`, `ShellCommand`, `ShellHere`, `ShellHereKind`), `Hst.Commander.Core.Volumes` (volumes, copying, UAE metadata)
+- Core: `Hst.Commander.Core` (`AppInfo`, `CrashHandler`, `CrashMarker`, `ErrorLog`, `ErrorReport`, `EditorDocument`, `EditorKind`, `EditorSearch`, `EditorSession`, `EmbeddedIconReader`, `EnterFileAction`, `ExternalEditFile`, `ExternalEditor`, `Elevation`, `DroppedEntries`, `EntryProperties`, `EntryColumns`, `EntryColumnContext`, `ColumnListEditor`, `FileSystemDetails`, `IconImage`, `ListingProgress`, `NavigationContext`, `NameFilter`, `EntrySort`, `PluginHost`, `PluginLoader`, `Plugins`, `IProgressIndicator`, `ITaskbarProgress`, `TaskbarProgressReporter`, `TaskbarProgressState`, `TerminalProgress`, `SelectGroupOptions`, `MarkDrag`, `PaneSelectionModes`, `SearchOptions`, `SearchResult`, `SearchResultSort`, `SearchProgress`, `QuickSearch`, `ContentMatcher`, `FileStarter`, `ImagePixels`, `SettingsPaths`, `SizeFormatter`, `StandardImageProvider`, `StartupOptions`, `PaneStartup`, `PaneLocations`, `PathText`, `UaeMetadataFormat`, `ViewerDocument`, `ViewerSession`, `WindowsIconImageProvider`, `VolumeConnector`, `VolumeDragSource`, `CredentialsRequest`, `ConnectionRequest`, `LocationConnection`, `Bookmark`, `BookmarkChanges`, `BookmarkStore`, `BookmarkOpener`, `VolumeChoice`, `ICredentialStore`, `CredentialStores`, `Licenses`, `LicenseNotice`, `VolumeCreation`, `VolumeCreationProgress`, `VolumeCreatorInput`, `VolumeCreatorSizeInput`, `SizeUnit`, `SparseFile`, `Themes`, `ThemeChoice`, `JsonTheme`, `ThemeColor`, `FunctionKeyBar`, `ButtonPanelEditor`, `FontDownloader`, `EntryClipboard`, `PasteSource`, `WindowsFileClipboard`, `WindowsVirtualFileDrag`, `CommandLine`, `CommandPalette`, `PaletteCommand`, `PaletteRow`, `ShellCommand`, `ShellHere`, `ShellHereKind`), `Hst.Commander.Core.Volumes` (volumes, copying, UAE metadata)
 - Tui: `Hst.Commander.Tui`
 - Gui: `Hst.Commander.Gui`, `Hst.Commander.Gui.Icons` (entry icons)
 - Tests: `Hst.Commander.Core.Tests`
@@ -221,7 +223,7 @@ These apply across features and aren't obvious from a single file:
 5. **To make it selectable with F1/F2**, implement `IVolumeProvider` (see `LocalVolumeProvider`) and add it to `VolumeProviders.All`. To ask for a location (e.g. a server path) and credentials when chosen, implement `ILocationVolumeProvider` instead (see `SmbVolumeProvider` and [`docs/plugin-api.md`](../docs/plugin-api.md#ilocationvolumeprovider)).
 6. **Or open files as the volume** (images): implement `IFileVolumeProvider` with `IsMatch` checking the file's magic signature (see `Iso9660FileVolumeProvider` and `ZipFileVolumeProvider`; for an archive, derive the volume from `ArchiveVolume<T>` like `SharpCompressVolume`, overriding its write members for a writable one like `ZipVolume`) and add it to `VolumeProviders.Files`, or return it from `IPlugin.FileVolumeProviders` of a plugin. `NavigationContext` then opens matching files as images (see [Images](../docs/volumes.md#images)). Return true from `CanWrite` when the volume can write to the file (see [Writable images](../docs/volumes.md#writable-images) and `AdfFileVolumeProvider`).
 
-7. **To create new volumes as files with F9**, implement `IVolumeCreator` (see `AdfVolumeCreator`) with its input fields and return it from `IPlugin.VolumeCreators` (see [Creating volumes](../docs/file-operations.md#creating-volumes)).
+7. **To create new volumes as files with F9**, implement `IVolumeCreator` (see `AdfVolumeCreator`) with its input fields and return it from `IPlugin.VolumeCreators` (see [Creating volumes](../docs/file-operations.md#creating-volumes)). Implement `IContentVolumeCreator` (see `SquashFsVolumeCreator`) for a volume filled with entries when created.
 
 8. **To show icons from icon files next to entries** (like Amiga `.info` files), implement `IIconProvider` (see `AmigaIconProvider`) and return it from `IPlugin.IconProviders` (see [Entry icons](../docs/icons-and-navigation-modes.md#entry-icons)).
 
@@ -310,7 +312,7 @@ dotnet test src/Hst.Commander.Core.Tests/Hst.Commander.Core.Tests.csproj --logge
 | `SkiaSharp`, `SkiaSharp.NativeAssets.Linux` | 3.119.4 | `Hst.Commander.Core` — decoding PNG, JPEG, GIF, BMP and WebP images viewed with F3 in the GUI (the version Avalonia uses; part of the TUI too, as it references Core) |
 | `System.Linq.Async` | 6.0.1 | `Hst.Commander.Core` — async LINQ |
 | `Hst.Compression` | 1.0.105 | `Hst.Commander.Plugins.LhaLzx` — lha and lzx archive reading, lha archive writing (Amiga entries) |
-| `SharpCompress` | 0.50.8 | `Hst.Commander.Plugins.Archives` — rar, 7z and tar archive reading, xz, bzip2, zstd, LZW (.Z) and deflate (checking gzip members) decompression; `Hst.Commander.Plugins.Disk` — decompressing xz compressed SquashFS |
+| `SharpCompress` | 0.50.8 | `Hst.Commander.Plugins.Archives` — rar, 7z and tar archive reading, xz, bzip2, zstd, LZW (.Z) and deflate (checking gzip members) decompression; `Hst.Commander.Plugins.Disk` — xz compressed SquashFS (LZMA compression) |
 | `Hst.Amiga` | 1.0.300 | `Hst.Commander.Plugins.Amiga` — Amiga rigid disk block, Fast File System, PFS3 and Smart File System reading and writing, .info icons; `Hst.Commander.Core` — UAE metadata (UAEFSDB and metafiles) |
 | `LTRData.DiscUtils.Vhd` | 1.0.90 | `Hst.Commander.Plugins.Amiga`, `Hst.Commander.Plugins.Disk` — vhd images |
 | `LTRData.DiscUtils.Core`, `.Fat`, `.ExFat`, `.Ntfs`, `.Ext`, `.Xfs`, `.Btrfs`, `.HfsPlus`, `.SquashFs`, `.Udf` | 1.0.90 | `Hst.Commander.Plugins.Disk` — MBR/GPT partition tables, FAT, exFAT and NTFS reading and writing, ext2/3/4, XFS, Btrfs (with `ZstdSharp.Port`, `lzo.net`), HFS+, SquashFS and UDF reading |

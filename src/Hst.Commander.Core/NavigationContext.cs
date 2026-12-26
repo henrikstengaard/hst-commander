@@ -2879,7 +2879,8 @@ public sealed class NavigationContext : IDisposable
         {
             // written without the local volume, so its name is checked here
             LocalVolume.ValidateName(name);
-            await CreateLocalVolumeAsync(creator, Path.Combine(localPath, name), values, cancellationToken);
+            await CreateLocalVolumeAsync(creator, Path.Combine(localPath, name),
+                stream => creator.Create(stream, values, cancellationToken), cancellationToken);
         }
         else
         {
@@ -2890,10 +2891,134 @@ public sealed class NavigationContext : IDisposable
     }
 
     /// <summary>
+    ///     Entries a volume created with an <see cref="IContentVolumeCreator" /> is filled with: the marked entries or,
+    ///     when none are marked, all entries listed. Unlike <see cref="GetOperationEntries" />, the entry under the cursor
+    ///     doesn't matter. The parent entry ".." is never included.
+    /// </summary>
+    public IReadOnlyList<IEntry> GetVolumeCreatorEntries() => _markedEntries.Count > 0
+        ? _markedEntries.Values.ToList()
+        : _listedEntries.Where(entry => !entry.Name.Equals(Paths.Parent, StringComparison.Ordinal)).ToList();
+
+    /// <summary>
+    ///     Text of the entries a volume is filled with shown in the create dialog, e.g. "Contents: 3 marked entries" or
+    ///     "Contents: all 20 entries"; null for creators of empty volumes.
+    /// </summary>
+    public string? GetVolumeCreatorContentsText(IVolumeCreator creator)
+    {
+        ArgumentNullException.ThrowIfNull(creator);
+
+        if (creator is not IContentVolumeCreator)
+        {
+            return null;
+        }
+
+        var count = GetVolumeCreatorEntries().Count;
+        var entries = count == 1 ? "entry" : "entries";
+        return _markedEntries.Count > 0
+            ? $"Contents: {count} marked {entries}"
+            : count == 0
+                ? "Contents: none, the directory is empty"
+                : $"Contents: all {count} {entries}";
+    }
+
+    /// <summary>
+    ///     Creates a volume filled with entries of the current location (see <see cref="GetVolumeCreatorEntries" />) as a
+    ///     file in it, like <see cref="CreateVolumeAsync(IVolumeCreator,string,IReadOnlyDictionary{string,object?},CancellationToken)" />.
+    ///     Like copying, it uses a volume of its own, so it can run on a background thread, and reports its progress; the
+    ///     partially created file is deleted when it fails or is cancelled.
+    /// </summary>
+    public async Task CreateVolumeAsync(IContentVolumeCreator creator, string fileName,
+        IReadOnlyDictionary<string, object?> input, IReadOnlyList<IEntry> entries,
+        IProgress<CopyProgress>? progress, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(creator);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(entries);
+
+        if (GetCreateVolumeNotSupportedMessage([creator]) is { } message)
+        {
+            throw new NotSupportedException(message);
+        }
+
+        var name = ValidateName(VolumeCreation.GetFileName(creator, fileName), "File name");
+        var values = VolumeCreation.GetValues(creator, input);
+        using var location = await OpenLocationAsync(cancellationToken);
+        await foreach (var entry in location.Volume.ListEntries(cancellationToken))
+        {
+            if (entry.Name.Equals(name, NameComparison))
+            {
+                throw new IOException($"'{entry.Name}' already exists");
+            }
+        }
+
+        var creatorProgress = progress == null ? null : new VolumeCreationProgress(progress);
+        if (!IsInImage && LocalPath is { } localPath)
+        {
+            LocalVolume.ValidateName(name);
+            await CreateLocalVolumeAsync(creator, Path.Combine(localPath, name),
+                stream => creator.Create(stream, values, location.Volume, entries, creatorProgress, cancellationToken),
+                cancellationToken);
+        }
+        else
+        {
+            await CreateVolumeInLocationAsync(creator, name, values, location, entries, creatorProgress, progress,
+                cancellationToken);
+        }
+
+        _newEntryName = name;
+    }
+
+    /// <summary>
+    ///     Creates a volume filled with entries of a location in a temporary file and copies it to the location, e.g. a
+    ///     writable image, as the volume's streams may not be seekable.
+    /// </summary>
+    private static async Task CreateVolumeInLocationAsync(IContentVolumeCreator creator, string name,
+        VolumeCreatorValues values, VolumeLocation location, IReadOnlyList<IEntry> entries,
+        IProgress<VolumeCreatorProgress>? creatorProgress, IProgress<CopyProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var pathComponents = location.Volume.CurrentPathComponents
+            .Where(pathComponent => !pathComponent.Equals(Paths.Root, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var temporaryDirectory = Directory.CreateTempSubdirectory("hst-commander-");
+        try
+        {
+            // not the name of the volume, which may not be valid in a local directory
+            var temporaryPath = Path.Combine(temporaryDirectory.FullName, "volume");
+            await CreateLocalVolumeAsync(creator, temporaryPath,
+                stream => creator.Create(stream, values, location.Volume, entries, creatorProgress, cancellationToken),
+                cancellationToken);
+            await location.Volume.ChangeDirectory([Paths.Root, ..pathComponents], cancellationToken);
+
+            using var temporaryLocation = CreateLocalLocation(temporaryDirectory.FullName);
+            var temporaryEntries =
+                await temporaryLocation.Volume.ListEntries(cancellationToken).ToListAsync(cancellationToken);
+            var operationProgress = CreateOperationProgress(
+                progress == null ? null : new NamedCopyProgress(progress, name));
+            await Task.Run(() => RunCommittingAsync([location], operationProgress?.DiskWrite, () =>
+                temporaryLocation.Volume.CopyToAsync(temporaryEntries.Where(entry => entry.Name == "volume"),
+                    location.Volume, new CopyOptions(TargetName: name, UaeMetadata: UaeMetadataFormat.None),
+                    operationProgress, cancellationToken)), cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                temporaryDirectory.Delete(true);
+            }
+            catch (Exception)
+            {
+                // left in the temporary directory
+            }
+        }
+    }
+
+    /// <summary>
     ///     Creates a volume in a new local file, on the thread pool as creating may take a while. The file is sparse when
     ///     the creator asks for it and the file system supports it, otherwise a regular file.
     /// </summary>
-    private static async Task CreateLocalVolumeAsync(IVolumeCreator creator, string path, VolumeCreatorValues values,
+    private static async Task CreateLocalVolumeAsync(IVolumeCreator creator, string path, Func<Stream, Task> create,
         CancellationToken cancellationToken)
     {
         await Task.Run(async () =>
@@ -2908,7 +3033,7 @@ public sealed class NavigationContext : IDisposable
                         SparseFile.TryMakeSparse(stream);
                     }
 
-                    await creator.Create(stream, values, cancellationToken);
+                    await create(stream);
                 }
             }
             catch (Exception)
@@ -3403,6 +3528,12 @@ public sealed class NavigationContext : IDisposable
         _directorySizeCancellation.Cancel();
         CloseIconLocation();
         CloseVolumes();
+    }
+
+    /// <summary>Copy progress with a name shown instead of the name of the item copied, e.g. of a temporary file.</summary>
+    private sealed class NamedCopyProgress(IProgress<CopyProgress> progress, string name) : IProgress<CopyProgress>
+    {
+        public void Report(CopyProgress value) => progress.Report(value with { CurrentName = name });
     }
 
     /// <summary>
