@@ -2900,8 +2900,8 @@ public sealed class NavigationContext : IDisposable
         : _listedEntries.Where(entry => !entry.Name.Equals(Paths.Parent, StringComparison.Ordinal)).ToList();
 
     /// <summary>
-    ///     Text of the entries a volume is filled with shown in the create dialog, e.g. "Contents: 3 marked entries" or
-    ///     "Contents: all 20 entries"; null for creators of empty volumes.
+    ///     Text of the entries a volume is filled with shown in the create dialog, e.g. "3 marked entries will be
+    ///     included" or "All 20 entries will be included"; null for creators of empty volumes.
     /// </summary>
     public string? GetVolumeCreatorContentsText(IVolumeCreator creator)
     {
@@ -2915,10 +2915,13 @@ public sealed class NavigationContext : IDisposable
         var count = GetVolumeCreatorEntries().Count;
         var entries = count == 1 ? "entry" : "entries";
         return _markedEntries.Count > 0
-            ? $"Contents: {count} marked {entries}"
-            : count == 0
-                ? "Contents: none, the directory is empty"
-                : $"Contents: all {count} {entries}";
+            ? $"{count} marked {entries} will be included"
+            : count switch
+            {
+                0 => "Nothing will be included (empty directory)",
+                1 => "1 entry will be included",
+                _ => $"All {count} entries will be included"
+            };
     }
 
     /// <summary>
@@ -2953,20 +2956,34 @@ public sealed class NavigationContext : IDisposable
         }
 
         var creatorProgress = progress == null ? null : new VolumeCreationProgress(progress);
+        var uaeMetadata = UaeMetadata;
         if (!IsInImage && LocalPath is { } localPath)
         {
             LocalVolume.ValidateName(name);
-            await CreateLocalVolumeAsync(creator, Path.Combine(localPath, name),
-                stream => creator.Create(stream, values, location.Volume, entries, creatorProgress, cancellationToken),
-                cancellationToken);
+            await CreateLocalVolumeAsync(creator, Path.Combine(localPath, name), CreateAsync, cancellationToken);
         }
         else
         {
-            await CreateVolumeInLocationAsync(creator, name, values, location, entries, creatorProgress, progress,
-                cancellationToken);
+            await CreateVolumeInLocationAsync(creator, name, CreateAsync, location, progress, cancellationToken);
         }
 
         _newEntryName = name;
+        return;
+
+        async Task CreateAsync(Stream stream)
+        {
+            var source = location.Volume;
+            var sourceEntries = entries;
+            if (creator.StoresAmigaMetadata && uaeMetadata != UaeMetadataFormat.None &&
+                !await source.SupportsAmigaMetadata(cancellationToken))
+            {
+                var uaeSource = new UaeSourceVolume(source);
+                sourceEntries = await uaeSource.GetEntriesAsync(entries, cancellationToken);
+                source = uaeSource;
+            }
+
+            await creator.Create(stream, values, source, sourceEntries, creatorProgress, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -2974,8 +2991,7 @@ public sealed class NavigationContext : IDisposable
     ///     writable image, as the volume's streams may not be seekable.
     /// </summary>
     private static async Task CreateVolumeInLocationAsync(IContentVolumeCreator creator, string name,
-        VolumeCreatorValues values, VolumeLocation location, IReadOnlyList<IEntry> entries,
-        IProgress<VolumeCreatorProgress>? creatorProgress, IProgress<CopyProgress>? progress,
+        Func<Stream, Task> create, VolumeLocation location, IProgress<CopyProgress>? progress,
         CancellationToken cancellationToken)
     {
         var pathComponents = location.Volume.CurrentPathComponents
@@ -2986,9 +3002,7 @@ public sealed class NavigationContext : IDisposable
         {
             // not the name of the volume, which may not be valid in a local directory
             var temporaryPath = Path.Combine(temporaryDirectory.FullName, "volume");
-            await CreateLocalVolumeAsync(creator, temporaryPath,
-                stream => creator.Create(stream, values, location.Volume, entries, creatorProgress, cancellationToken),
-                cancellationToken);
+            await CreateLocalVolumeAsync(creator, temporaryPath, create, cancellationToken);
             await location.Volume.ChangeDirectory([Paths.Root, ..pathComponents], cancellationToken);
 
             using var temporaryLocation = CreateLocalLocation(temporaryDirectory.FullName);

@@ -1,13 +1,19 @@
 namespace Hst.Commander.Abstractions;
 
 /// <summary>
-/// Volume creator filling the new volume with entries, for volumes that can't be written to afterwards (e.g. SquashFS):
-/// the marked entries of the active pane, or all entries of its current location when none are marked. Hst Commander
+/// Volume creator filling the new volume with entries (e.g. an archive or SquashFS): the marked entries of the active pane, or all entries of its current location when none are marked. Hst Commander
 /// shows the progress while creating and lets the user cancel it.
 /// <see cref="IVolumeCreator.Create" /> creates an empty volume.
 /// </summary>
 public interface IContentVolumeCreator : IVolumeCreator
 {
+    /// <summary>
+    /// True when the volume stores Amiga names, protection bits and comments (e.g. lha archives). The entries of
+    /// a source not storing them, like a local directory, then have the ones of their UAE metadata
+    /// (<see cref="IEntry.AmigaMetadata" />) and the metadata files are left out, unless turned off in the settings.
+    /// </summary>
+    bool StoresAmigaMetadata => false;
+
     /// <summary>
     /// Writes the new volume with the entries to a stream, containers with everything in them. Like
     /// <see cref="IVolumeCreator.Create" />, throw <see cref="IOException" /> with a message for the user when it can't

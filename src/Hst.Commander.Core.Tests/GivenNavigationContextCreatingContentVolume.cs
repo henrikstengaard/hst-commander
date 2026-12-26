@@ -42,7 +42,7 @@ public sealed class GivenNavigationContextCreatingContentVolume : IDisposable
         await context.CreateVolumeAsync(_creator, "all", NoInput, context.GetVolumeCreatorEntries(), null);
 
         // assert
-        Assert.Equal("Contents: all 3 entries", contentsText);
+        Assert.Equal("All 3 entries will be included", contentsText);
         Assert.Equal(["..", "dir", "a.txt", "b.txt"], await OpenAndListAsync(context, "all.sqxz"));
     }
 
@@ -59,8 +59,8 @@ public sealed class GivenNavigationContextCreatingContentVolume : IDisposable
         await context.CreateVolumeAsync(_creator, "marked", NoInput, context.GetVolumeCreatorEntries(), null);
 
         // assert
-        Assert.Equal("Contents: 1 marked entry", contentsText);
-        Assert.Null(context.GetVolumeCreatorContentsText(new ZipVolumeCreator()));
+        Assert.Equal("1 marked entry will be included", contentsText);
+        Assert.Null(context.GetVolumeCreatorContentsText(new ExFatVolumeCreator()));
         Assert.Equal(["..", "b.txt"], await OpenAndListAsync(context, "marked.sqxz"));
     }
 

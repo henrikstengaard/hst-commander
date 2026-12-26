@@ -328,7 +328,7 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
         }
     }
 
-    private static void ValidateName(string name)
+    internal static void ValidateName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
 
@@ -339,26 +339,19 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
         }
     }
 
-    private static ZipRecord CreateRecord(string fullName, DateTime date)
-    {
-        var record = WithName(new ZipRecord
+    /// <summary>Record of a new file or directory, to write with <see cref="WriteEntry" />.</summary>
+    internal static ZipRecord CreateRecord(IEnumerable<string> path, bool isDirectory, DateTime date) =>
+        WithName(new ZipRecord
         {
             VersionMadeBy = ZipFormat.VersionZip64,
             VersionNeeded = ZipFormat.VersionDefault,
-            DosDateTime = ZipFormat.ToDosDateTime(date)
-        }, fullName);
-        return record;
-    }
-
-    private void AppendDirectory(IReadOnlyList<string> path, DateTime date)
-    {
-        var record = CreateRecord(GetFullName(path, true), date) with
-        {
             Method = ZipFormat.MethodStored,
-            ExternalAttributes = ZipFormat.DirectoryAttribute
-        };
-        Append(record, null);
-    }
+            DosDateTime = ZipFormat.ToDosDateTime(ToUtc(date)),
+            ExternalAttributes = isDirectory ? ZipFormat.DirectoryAttribute : 0
+        }, GetFullName(path, isDirectory));
+
+    private void AppendDirectory(IReadOnlyList<string> path, DateTime date) =>
+        Append(CreateRecord(path, true, date), null);
 
     /// <summary>
     /// Adds a file after the last entry with the data written to <see cref="OpenWrite" />, replacing a file with the
@@ -372,59 +365,17 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
             ApplyChanges(existing);
         }
 
-        Append(CreateRecord(GetFullName(path, false), DateTime.UtcNow), data);
+        Append(CreateRecord(path, false, DateTime.UtcNow), data);
     }
 
-    /// <summary>
-    /// Appends an entry after the last entry, followed by the central directory. File data is compressed with
-    /// deflate, or stored when that isn't smaller.
-    /// </summary>
+    /// <summary>Appends an entry after the last entry, followed by the central directory.</summary>
     private void Append(ZipRecord record, Stream? data)
     {
         var offset = _centralDirectoryOffset;
         try
         {
-            var uncompressedSize = data?.Length ?? 0;
-            var headerSize = ZipFormat.CreateLocalHeader(record with { UncompressedSize = uncompressedSize }).Length;
-            var dataOffset = offset + headerSize;
-            var method = ZipFormat.MethodStored;
-            var crc = new Crc32();
-            long compressedSize = 0;
-            if (data != null && uncompressedSize > 0)
-            {
-                _stream.Position = dataOffset;
-                using (var deflateStream = new DeflateStream(_stream, CompressionLevel.Optimal, true))
-                {
-                    Copy(data, deflateStream, crc);
-                }
-
-                compressedSize = _stream.Position - dataOffset;
-                method = ZipFormat.MethodDeflated;
-                if (compressedSize >= uncompressedSize)
-                {
-                    _stream.Position = dataOffset;
-                    Copy(data, _stream, null);
-                    compressedSize = uncompressedSize;
-                    method = ZipFormat.MethodStored;
-                }
-            }
-
-            record = record with
-            {
-                Method = method,
-                VersionNeeded = method == ZipFormat.MethodDeflated || data == null
-                    ? ZipFormat.VersionDefault
-                    : ZipFormat.VersionStored,
-                Crc = data != null ? crc.Value : 0,
-                CompressedSize = compressedSize,
-                UncompressedSize = uncompressedSize,
-                LocalHeaderOffset = offset
-            };
-            _stream.Position = offset;
-            _stream.Write(ZipFormat.CreateLocalHeader(record));
-
+            (record, var centralDirectoryOffset) = WriteEntry(_stream, offset, record, data);
             var records = new List<ZipRecord>(_records) { record };
-            var centralDirectoryOffset = dataOffset + compressedSize;
             ZipFormat.WriteCentralDirectory(_stream, records, centralDirectoryOffset, _comment);
             _records = records;
             _centralDirectoryOffset = centralDirectoryOffset;
@@ -439,16 +390,82 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
         Reopen();
     }
 
-    private static void Copy(Stream source, Stream destination, Crc32? crc)
+    /// <summary>
+    /// Writes the local header and data of an entry at an offset. File data is compressed with deflate, or stored
+    /// when that isn't smaller.
+    /// </summary>
+    /// <param name="stream">Seekable stream to write to.</param>
+    /// <param name="offset">Offset of the entry in the stream.</param>
+    /// <param name="record">Record of the entry from <see cref="CreateRecord" />.</param>
+    /// <param name="data">Seekable stream with the data of a file, null for a directory.</param>
+    /// <returns>The record for the central directory and the offset after the entry.</returns>
+    internal static (ZipRecord Record, long EndOffset) WriteEntry(Stream stream, long offset, ZipRecord record,
+        Stream? data)
+    {
+        var uncompressedSize = data?.Length ?? 0;
+        var headerSize = ZipFormat.CreateLocalHeader(record with { UncompressedSize = uncompressedSize }).Length;
+        var dataOffset = offset + headerSize;
+        var method = ZipFormat.MethodStored;
+        var crc = new Crc32();
+        long compressedSize = 0;
+        if (data != null && uncompressedSize > 0)
+        {
+            stream.Position = dataOffset;
+            using (var deflateStream = new DeflateStream(stream, CompressionLevel.Optimal, true))
+            {
+                // the size is what is read, as a file may change while it's added
+                uncompressedSize = Copy(data, deflateStream, crc);
+            }
+
+            compressedSize = stream.Position - dataOffset;
+            method = ZipFormat.MethodDeflated;
+            if (compressedSize >= uncompressedSize)
+            {
+                stream.Position = dataOffset;
+                crc = new Crc32();
+                uncompressedSize = Copy(data, stream, crc);
+                compressedSize = uncompressedSize;
+                method = ZipFormat.MethodStored;
+            }
+        }
+
+        record = record with
+        {
+            Method = method,
+            VersionNeeded = method == ZipFormat.MethodDeflated || data == null
+                ? ZipFormat.VersionDefault
+                : ZipFormat.VersionStored,
+            Crc = data != null ? crc.Value : 0,
+            CompressedSize = compressedSize,
+            UncompressedSize = uncompressedSize,
+            LocalHeaderOffset = offset
+        };
+        var header = ZipFormat.CreateLocalHeader(record);
+        if (header.Length != headerSize)
+        {
+            throw new IOException($"'{record.FullName}' changed while it was added");
+        }
+
+        stream.Position = offset;
+        stream.Write(header);
+        return (record, dataOffset + compressedSize);
+    }
+
+    /// <summary>Copies a stream from its start, returning the bytes copied.</summary>
+    private static long Copy(Stream source, Stream destination, Crc32 crc)
     {
         var buffer = new byte[81920];
+        long length = 0;
         source.Position = 0;
         int bytesRead;
         while ((bytesRead = source.Read(buffer, 0, buffer.Length)) > 0)
         {
-            crc?.Append(buffer.AsSpan(0, bytesRead));
+            crc.Append(buffer.AsSpan(0, bytesRead));
             destination.Write(buffer, 0, bytesRead);
+            length += bytesRead;
         }
+
+        return length;
     }
 
     /// <summary>

@@ -131,7 +131,7 @@ All are in `Hst.Commander.Abstractions`; see [`docs/plugin-api.md`](../docs/plug
 | `ILocationVolumeProvider` | A volume provider asking for a location when chosen (e.g. an SMB path); `Connect` returns a `VolumeConnection` or throws `CredentialsRequiredException` to ask for a user name and password |
 | `IFileVolumeProvider` | Opens files as volumes (images), detected by magic signature with `IsMatch`; `CreateVolume(name, stream)` also gets the file's name; `CanWrite` for writable images |
 | `IVolumeCreator` | Creates a new volume file (F9) from input fields |
-| `IContentVolumeCreator` | An `IVolumeCreator` filling the volume with the marked or all entries, with progress (e.g. SquashFS) |
+| `IContentVolumeCreator` | An `IVolumeCreator` filling the volume with the marked or all entries, with progress (zip, lha, SquashFS); `VolumeCreatorSource` reads the entries |
 | `IIconProvider` | Reads icons from icon files next to entries (e.g. `.info`) |
 | `INavigationMode` | Lays out a directory as icons at positions in the GUI (e.g. Workbench) |
 | `IImageProvider` | Reads the images of a file for the viewer (F3) |

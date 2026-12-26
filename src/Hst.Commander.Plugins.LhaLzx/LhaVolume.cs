@@ -133,7 +133,7 @@ public class LhaVolume : ArchiveVolume<LhaEntry>
     /// Name of a lha entry: path components separated by "\", ending with "\" for a directory, followed by a comment
     /// after a zero character or the target of a symbolic link after "|".
     /// </summary>
-    private static string GetLhaName(IEnumerable<string> pathComponents, bool isDirectory, string comment,
+    internal static string GetLhaName(IEnumerable<string> pathComponents, bool isDirectory, string comment,
         string? linkTarget = null)
     {
         var name = string.Join('\\', pathComponents) + (isDirectory ? "\\" : string.Empty);
@@ -168,7 +168,7 @@ public class LhaVolume : ArchiveVolume<LhaEntry>
         UnixGroupName = lhaEntry.UnixGroupName
     };
 
-    private static DateTime ToUtc(DateTime date) => date.Kind switch
+    internal static DateTime ToUtc(DateTime date) => date.Kind switch
     {
         DateTimeKind.Local => date.ToUniversalTime(),
         DateTimeKind.Unspecified => DateTime.SpecifyKind(date, DateTimeKind.Utc),
@@ -409,7 +409,7 @@ public class LhaVolume : ArchiveVolume<LhaEntry>
         }
     }
 
-    private static void ValidateName(string name)
+    internal static void ValidateName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
 
@@ -456,7 +456,7 @@ public class LhaVolume : ArchiveVolume<LhaEntry>
             ? headerLevel
             : DefaultHeaderLevel;
 
-    private static LhaWriterOptions CreateWriterOptions(int headerLevel)
+    internal static LhaWriterOptions CreateWriterOptions(int headerLevel)
     {
         var options = LhaWriterOptions.Amiga;
         options.HeaderLevel = headerLevel;

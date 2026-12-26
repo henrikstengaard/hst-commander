@@ -8,11 +8,11 @@ The Zip plugin adds zip archives to Hst Commander. It is included with Hst Comma
 - Directories are the archive's directory entries plus the directories in the file paths, so archives without directory entries are browsed as well. Both `/` and `\` separate directories.
 - Files can be copied out of archives, viewed with F3 and opened as images, e.g. an adf or ISO image inside a zip archive.
 - **Zip archives are writable** when the file is (a local file or a file on an SMB share, not one inside another image): files and directories copied or moved into an archive are added compressed with deflate (or stored when that isn't smaller), and entries can be renamed, deleted and edited. Archives larger than 4 GB or with more than 65535 entries are written with zip64 records.
-- **Creating zip archives** with F9 (`Zip archive`): an empty archive is created, which files are then copied into.
+- **Creating zip archives** with F9 (`Zip archive`) of the marked entries, or all entries when none are marked. Files can be copied into them afterwards.
 
 ## Volumes
 
 - `ZipPlugin` implements `IPlugin` and returns the file volume provider and the volume creator.
 - `ZipFileVolumeProvider` implements `IFileVolumeProvider`, detecting zip archives with `IsMatch` and opening them with `CreateVolume`.
 - `ZipVolume` derives from `ArchiveVolume<T>` in `Hst.Commander.Abstractions`, reading entries with `ZipArchive` and overriding the write members when the archive's stream is writable; `ZipFormat` reads and writes the central directory and local headers (see [Writable zip archives](../../docs/volumes.md#writable-zip-archives)).
-- `ZipVolumeCreator` creates an empty zip archive with F9.
+- `ZipVolumeCreator` creates a zip archive from entries with F9.
