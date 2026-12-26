@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text;
 using Hst.Commander.Abstractions;
 
@@ -7,7 +8,8 @@ namespace Hst.Commander.Plugins.Disk;
 
 /// <summary>
 /// Writes entries of a volume as a SquashFS 4.0 file system compressed with xz, like mksquashfs -comp xz: blocks of
-/// 128 KB compressed in parallel, files smaller than a block stored together in fragment blocks, and names in UTF-8.
+/// 128 KB compressed in parallel, files smaller than a block stored together in fragment blocks, files with the same
+/// contents stored once, and names in UTF-8.
 /// Only names, contents and modified dates are stored; everything is owned by root, with the permissions 755 for
 /// directories and 644 for files. DiscUtils' SquashFileSystemBuilder isn't used, as it writes names in Latin-1, can't
 /// write files starting after 4 GB or large directories and compresses one block at a time.
@@ -37,6 +39,15 @@ internal sealed class SquashFsWriter
     private const ushort XzCompression = 4;
     private const ushort NoAttributesFlag = 0x200;
 
+    /// <summary>Flag telling that files with the same contents are stored once, only informational.</summary>
+    private const ushort DuplicatesFlag = 0x40;
+
+    /// <summary>
+    /// Most blocks of a possible duplicate kept in memory (16 MB) while it's compared. A larger file that turns out to
+    /// be different is read again.
+    /// </summary>
+    private const int MaxHeldBlocks = 128;
+
     private const ushort DirectoryType = 1;
     private const ushort FileType = 2;
     private const ushort ExtendedDirectoryType = 8;
@@ -64,9 +75,22 @@ internal sealed class SquashFsWriter
     private readonly List<Node> _files = [];
     private readonly List<Fragment> _fragments = [];
 
+    /// <summary>
+    /// Listed sizes more than one file has, null for files without a size. Only these files can be duplicates, so others
+    /// aren't hashed.
+    /// </summary>
+    private readonly HashSet<long?> _sharedSizes = [];
+
+    /// <summary>Hashes of the beginnings of the stored files, one for each block.</summary>
+    private readonly HashSet<ContentHash> _storedBeginnings = [];
+
+    /// <summary>Stored files by the hash of their contents.</summary>
+    private readonly Dictionary<ContentHash, Node> _storedFiles = [];
+
     /// <summary>Blocks being compressed, in the order they are written.</summary>
     private readonly Queue<PendingBlock> _pendingBlocks = new();
 
+    private readonly int _maxHeldBlocks;
     private readonly int _maxPendingBlocks = Environment.ProcessorCount * 2;
 
     private byte[] _fragmentBuffer = ArrayPool<byte>.Shared.Rent(BlockSize);
@@ -82,8 +106,9 @@ internal sealed class SquashFsWriter
     private long _lastReport;
 
     internal SquashFsWriter(Stream stream, IVolume? source, IProgress<VolumeCreatorProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int maxHeldBlocks = MaxHeldBlocks)
     {
+        _maxHeldBlocks = maxHeldBlocks;
         _stream = stream;
         _source = source;
         _progress = progress;
@@ -96,10 +121,12 @@ internal sealed class SquashFsWriter
     /// <param name="entries">Entries in the current directory of the source volume.</param>
     /// <param name="progress">Receives the progress, at most every 100 ms and when a file is started.</param>
     /// <param name="cancellationToken"></param>
+    /// <param name="maxHeldBlocks">Most blocks of a possible duplicate kept in memory, lower in tests.</param>
     internal static async Task WriteAsync(Stream stream, IVolume? source, IReadOnlyList<IEntry> entries,
-        IProgress<VolumeCreatorProgress>? progress, CancellationToken cancellationToken)
+        IProgress<VolumeCreatorProgress>? progress, CancellationToken cancellationToken,
+        int maxHeldBlocks = MaxHeldBlocks)
     {
-        var writer = new SquashFsWriter(stream, source, progress, cancellationToken);
+        var writer = new SquashFsWriter(stream, source, progress, cancellationToken, maxHeldBlocks);
         try
         {
             await writer.WriteAsync(entries);
@@ -115,6 +142,8 @@ internal sealed class SquashFsWriter
         var root = new Node([], string.Empty, null, true);
         await AddChildrenAsync(root, [], entries);
         _totalBytes = _files.Sum(file => file.Size);
+        _sharedSizes.UnionWith(_files.GroupBy(file => file.Entry?.Size).Where(group => group.Skip(1).Any())
+            .Select(group => group.Key));
 
         // the superblock is written last, when the positions of the tables are known
         _stream.Position = 0;
@@ -159,7 +188,7 @@ internal sealed class SquashFsWriter
         BinaryPrimitives.WriteUInt32LittleEndian(span[16..], (uint)_fragments.Count);
         BinaryPrimitives.WriteUInt16LittleEndian(span[20..], XzCompression);
         BinaryPrimitives.WriteUInt16LittleEndian(span[22..], BlockSizeLog2);
-        BinaryPrimitives.WriteUInt16LittleEndian(span[24..], NoAttributesFlag);
+        BinaryPrimitives.WriteUInt16LittleEndian(span[24..], NoAttributesFlag | DuplicatesFlag);
         BinaryPrimitives.WriteUInt16LittleEndian(span[26..], 1); // ids
         BinaryPrimitives.WriteUInt16LittleEndian(span[28..], 4); // version 4.0
         BinaryPrimitives.WriteUInt16LittleEndian(span[30..], 0);
@@ -259,9 +288,10 @@ internal sealed class SquashFsWriter
             Report(true);
 
             await ChangeDirectoryAsync(directory, file.Directory);
-            await using (var stream = await _source!.OpenRead(file.Name, _cancellationToken))
+            if (!await WriteFileAsync(file, _sharedSizes.Contains(file.Entry?.Size)))
             {
-                await WriteFileAsync(file, stream);
+                _currentBytes = 0;
+                await WriteFileAsync(file, false);
             }
 
             _completedFiles++;
@@ -276,55 +306,150 @@ internal sealed class SquashFsWriter
         Report(true);
     }
 
-    private async Task WriteFileAsync(Node file, Stream stream)
+    /// <summary>
+    /// Writes the data of a file, unless a file with the same contents is stored already. As long as a file begins like
+    /// a stored one, its blocks are held back instead of being compressed.
+    /// </summary>
+    /// <param name="file">File to write.</param>
+    /// <param name="findDuplicate">
+    /// Compare the file with the stored ones. When false, it's always stored.
+    /// </param>
+    /// <returns>
+    /// False when nothing is written, as the file differs from the stored ones after more than
+    /// <see cref="MaxHeldBlocks" />, so it has to be read again.
+    /// </returns>
+    private async Task<bool> WriteFileAsync(Node file, bool findDuplicate)
     {
+        using var hash = _sharedSizes.Contains(file.Entry?.Size)
+            ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
+            : null;
+        hash?.AppendData(BitConverter.GetBytes(file.Entry?.Size ?? -1));
+
         // the size is what is read, as a file may change while it's added
         file.Size = 0;
-        while (true)
+        var heldBlocks = new Queue<(byte[] Data, int Length)>();
+        var isHolding = findDuplicate && hash != null;
+        var isDropped = false;
+        try
         {
-            var buffer = ArrayPool<byte>.Shared.Rent(BlockSize);
-            int length;
-            try
+            await using var stream = await _source!.OpenRead(file.Name, _cancellationToken);
+            while (true)
             {
-                length = await stream.ReadAtLeastAsync(buffer.AsMemory(0, BlockSize), BlockSize, false,
-                    _cancellationToken);
-            }
-            catch
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-                throw;
-            }
-
-            _currentBytes += length;
-            var isFragment = length > 0 && length < BlockSize && file.Size == 0;
-            file.Size += length;
-            if (length == 0 || isFragment)
-            {
-                if (isFragment)
+                var (data, length) = await ReadBlockAsync(stream);
+                heldBlocks.Enqueue((data, length));
+                _currentBytes += length;
+                var isEnd = length < BlockSize;
+                if (hash != null)
                 {
-                    await AddFragmentAsync(file, buffer, length);
+                    hash.AppendData(data, 0, length);
+                    var contentHash = ContentHash.From(hash);
+                    if (isHolding && isEnd && _currentBytes > 0 &&
+                        _storedFiles.TryGetValue(contentHash, out var storedFile))
+                    {
+                        file.DuplicateOf = storedFile;
+                        file.Size = _currentBytes;
+                        _completedBytes += _currentBytes;
+                        return true;
+                    }
+
+                    isHolding = isHolding && !isEnd && _storedBeginnings.Contains(contentHash);
+                    if (!isHolding && !isDropped)
+                    {
+                        _storedBeginnings.Add(contentHash);
+                        if (isEnd)
+                        {
+                            _storedFiles.TryAdd(contentHash, file);
+                        }
+                    }
                 }
 
-                ArrayPool<byte>.Shared.Return(buffer);
-                return;
-            }
-
-            var index = file.BlockSizes.Count;
-            file.BlockSizes.Add(0);
-            await AddBlockAsync(buffer, length, (start, size) =>
-            {
-                file.BlockSizes[index] = size;
-                if (index == 0)
+                if (isHolding)
                 {
-                    file.Start = start;
-                }
-            });
+                    isDropped |= heldBlocks.Count > _maxHeldBlocks;
+                    if (isDropped)
+                    {
+                        ReturnBlocks(heldBlocks);
+                    }
 
-            if (length < BlockSize)
-            {
-                return;
+                    Report(false);
+                    continue;
+                }
+
+                if (isDropped)
+                {
+                    return false;
+                }
+
+                while (heldBlocks.TryDequeue(out var block))
+                {
+                    await StoreBlockAsync(file, block.Data, block.Length);
+                }
+
+                if (isEnd)
+                {
+                    return true;
+                }
             }
         }
+        finally
+        {
+            ReturnBlocks(heldBlocks);
+        }
+    }
+
+    private static void ReturnBlocks(Queue<(byte[] Data, int Length)> blocks)
+    {
+        while (blocks.TryDequeue(out var block))
+        {
+            ArrayPool<byte>.Shared.Return(block.Data);
+        }
+    }
+
+    /// <summary>Reads a block into a rented buffer, shorter than <see cref="BlockSize" /> only at the end.</summary>
+    private async Task<(byte[] Data, int Length)> ReadBlockAsync(Stream stream)
+    {
+        var data = ArrayPool<byte>.Shared.Rent(BlockSize);
+        try
+        {
+            return (data, await stream.ReadAtLeastAsync(data.AsMemory(0, BlockSize), BlockSize, false,
+                _cancellationToken));
+        }
+        catch
+        {
+            ArrayPool<byte>.Shared.Return(data);
+            throw;
+        }
+    }
+
+    /// <summary>Stores the next block of a file, as a fragment when it's the whole file and smaller than a block.</summary>
+    /// <param name="file">File to store the block of.</param>
+    /// <param name="data">Rented buffer with the block, returned when it's stored.</param>
+    /// <param name="length">Length of the block, 0 at the end of a file with only whole blocks.</param>
+    private async Task StoreBlockAsync(Node file, byte[] data, int length)
+    {
+        var isFragment = length < BlockSize && file.Size == 0;
+        file.Size += length;
+        if (length == 0 || isFragment)
+        {
+            if (length > 0)
+            {
+                await AddFragmentAsync(file, data, length);
+            }
+
+            ArrayPool<byte>.Shared.Return(data);
+            return;
+        }
+
+        var index = file.BlockSizes.Count;
+        file.BlockSizes.Add(0);
+        await AddBlockAsync(data, length, (start, size) =>
+        {
+            file.BlockSizes[index] = size;
+            if (index == 0)
+            {
+                file.Start = start;
+            }
+        });
     }
 
     private async Task AddFragmentAsync(Node file, byte[] data, int length)
@@ -481,27 +606,29 @@ internal sealed class SquashFsWriter
     /// <summary>Writes the inode of a file, extended when its position or size doesn't fit in 32 bits.</summary>
     internal void WriteFileInode(Node file, MetadataWriter inodes)
     {
-        if (file.Start > uint.MaxValue || file.Size > uint.MaxValue)
+        // positions are only known now, as the blocks of the stored file may be written after finding its duplicate
+        var stored = file.DuplicateOf ?? file;
+        if (stored.Start > uint.MaxValue || file.Size > uint.MaxValue)
         {
             WriteInodeHeader(file, ExtendedFileType, FileMode, inodes);
-            inodes.WriteInt64(file.Start);
+            inodes.WriteInt64(stored.Start);
             inodes.WriteInt64(file.Size);
             inodes.WriteInt64(0); // bytes of blocks of zeros left out
             inodes.WriteUInt32(1); // links
-            inodes.WriteUInt32(file.FragmentIndex);
-            inodes.WriteUInt32(file.FragmentOffset);
+            inodes.WriteUInt32(stored.FragmentIndex);
+            inodes.WriteUInt32(stored.FragmentOffset);
             inodes.WriteUInt32(NoAttributes);
         }
         else
         {
             WriteInodeHeader(file, FileType, FileMode, inodes);
-            inodes.WriteUInt32((uint)file.Start);
-            inodes.WriteUInt32(file.FragmentIndex);
-            inodes.WriteUInt32(file.FragmentOffset);
+            inodes.WriteUInt32((uint)stored.Start);
+            inodes.WriteUInt32(stored.FragmentIndex);
+            inodes.WriteUInt32(stored.FragmentOffset);
             inodes.WriteUInt32((uint)file.Size);
         }
 
-        foreach (var blockSize in file.BlockSizes)
+        foreach (var blockSize in stored.BlockSizes)
         {
             inodes.WriteUInt32(blockSize);
         }
@@ -611,6 +738,10 @@ internal sealed class SquashFsWriter
         public IReadOnlyList<string> Directory { get; init; } = [];
 
         public long? ReadOrder { get; set; }
+
+        /// <summary>File stored with the same contents, whose blocks or fragment this file uses, null when stored.</summary>
+        public Node? DuplicateOf { get; set; }
+
         public uint InodeNumber { get; set; }
         public MetadataPosition InodePosition { get; set; }
 
@@ -623,6 +754,18 @@ internal sealed class SquashFsWriter
         public List<uint> BlockSizes { get; } = [];
         public uint FragmentIndex { get; set; } = NoFragment;
         public uint FragmentOffset { get; set; }
+    }
+
+    /// <summary>SHA-256 of the listed size and contents of a file, or of its beginning.</summary>
+    private readonly record struct ContentHash(UInt128 First, UInt128 Last)
+    {
+        public static ContentHash From(IncrementalHash hash)
+        {
+            Span<byte> bytes = stackalloc byte[SHA256.HashSizeInBytes];
+            hash.GetCurrentHash(bytes);
+            return new ContentHash(BinaryPrimitives.ReadUInt128LittleEndian(bytes),
+                BinaryPrimitives.ReadUInt128LittleEndian(bytes[16..]));
+        }
     }
 
     private sealed class Fragment

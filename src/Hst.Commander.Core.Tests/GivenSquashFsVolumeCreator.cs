@@ -13,6 +13,10 @@ namespace Hst.Commander.Core.Tests;
 public class GivenSquashFsVolumeCreator
 {
     private const int BlockSize = 128 * 1024;
+
+    /// <summary>Low, so files don't have to be large to be read again when they differ.</summary>
+    private const int MaxHeldBlocks = 4;
+
     private static readonly DateTime Date = new(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
     private readonly SquashFsVolumeCreator _creator = new();
     private readonly FileSystemFileVolumeProvider _provider = new();
@@ -28,11 +32,15 @@ public class GivenSquashFsVolumeCreator
     }
 
     private async Task<(IVolume Volume, MemoryStream Stream)> CreateAsync(
-        IProgress<VolumeCreatorProgress>? progress = null)
+        IProgress<VolumeCreatorProgress>? progress = null, int? maxHeldBlocks = null)
     {
         var stream = new MemoryStream();
-        await _creator.Create(stream, new VolumeCreatorValues(new Dictionary<string, object?>()), _source,
-            await _source.ListEntries().ToListAsync(), progress);
+        var sourceEntries = await _source.ListEntries().ToListAsync();
+        await (maxHeldBlocks.HasValue
+            ? SquashFsWriter.WriteAsync(stream, _source, sourceEntries, progress, CancellationToken.None,
+                maxHeldBlocks.Value)
+            : _creator.Create(stream, new VolumeCreatorValues(new Dictionary<string, object?>()), _source,
+                sourceEntries, progress));
         stream.Position = 0;
         Assert.True(await _provider.IsMatch("test.sqxz", stream));
         stream.Position = 0;
@@ -72,6 +80,101 @@ public class GivenSquashFsVolumeCreator
 
         Assert.Equal(0, stream.Length % 4096);
         (volume as IDisposable)?.Dispose();
+    }
+
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(BlockSize)]
+    [InlineData(3 * BlockSize + 77)]
+    [InlineData((MaxHeldBlocks + 2) * BlockSize)]
+    public async Task When_FilesHaveTheSameContents_Then_TheyAreStoredOnceAndReadBack(int size)
+    {
+        // arrange
+        var data = CreateLargeData(size);
+        _source.AddEntry([], new TestEntry("a", EntryType.Item, size, Date, data));
+        var (single, singleStream) = await CreateAsync();
+        (single as IDisposable)?.Dispose();
+        _source.AddEntry([], new TestEntry("dir", EntryType.Container, null, Date));
+        _source.AddEntry(["dir"], new TestEntry("b", EntryType.Item, size, Date.AddDays(1), data.ToArray()));
+        _source.AddEntry([], new TestEntry("c", EntryType.Item, size, Date, data.ToArray()));
+        var progress = new ListProgress();
+
+        // act
+        var (volume, stream) = await CreateAsync(progress, MaxHeldBlocks);
+
+        // assert
+        // only the inodes and listings grow, except for the padding
+        Assert.InRange(stream.Length, singleStream.Length, singleStream.Length + 4096);
+        Assert.Equal(data, await ReadAsync(volume, "a"));
+        Assert.Equal(data, await ReadAsync(volume, "c"));
+        await volume.ChangeDirectory(["dir"]);
+        Assert.Equal(data, await ReadAsync(volume, "b"));
+        Assert.Equal(Date.AddDays(1), Assert.Single(await volume.ListEntries().ToListAsync()).ModifiedDate);
+        Assert.Equal((3L * size, 3L * size, 3),
+            (progress.Values[^1].CompletedBytes, progress.Values[^1].TotalBytes, progress.Values[^1].CompletedItems));
+        (volume as IDisposable)?.Dispose();
+    }
+
+    [Theory]
+    [InlineData(1000, 999)]
+    [InlineData(BlockSize, BlockSize - 1)]
+    [InlineData(3 * BlockSize, 0)]
+    [InlineData(3 * BlockSize, BlockSize)]
+    [InlineData(3 * BlockSize + 77, 3 * BlockSize + 76)]
+    [InlineData((MaxHeldBlocks + 2) * BlockSize, MaxHeldBlocks * BlockSize - 1)]
+    [InlineData((MaxHeldBlocks + 2) * BlockSize, (MaxHeldBlocks + 2) * BlockSize - 1)]
+    public async Task When_FilesOfTheSameSizeDifferInOneByte_Then_BothAreReadBack(int size, int position)
+    {
+        // arrange
+        var data = CreateLargeData(size);
+        var other = data.ToArray();
+        other[position] ^= 0xFF;
+        _source.AddEntry([], new TestEntry("a", EntryType.Item, size, Date, data));
+        _source.AddEntry([], new TestEntry("b", EntryType.Item, size, Date, other));
+        _source.AddEntry([], new TestEntry("c", EntryType.Item, size, Date, other.ToArray()));
+        var progress = new ListProgress();
+
+        // act
+        var (volume, _) = await CreateAsync(progress, MaxHeldBlocks);
+
+        // assert
+        Assert.Equal(data, await ReadAsync(volume, "a"));
+        Assert.Equal(other, await ReadAsync(volume, "b"));
+        Assert.Equal(other, await ReadAsync(volume, "c"));
+        Assert.Equal(3L * size, progress.Values[^1].CompletedBytes);
+        (volume as IDisposable)?.Dispose();
+    }
+
+    [Fact]
+    public async Task When_FileEndsBeforeItsListedSize_Then_ItIsNotADuplicateOfTheFileItBeginsLike()
+    {
+        // arrange
+        var data = CreateData(2 * BlockSize);
+        _source.AddEntry([], new TestEntry("a", EntryType.Item, data.Length, Date, data));
+        _source.AddEntry([], new TestEntry("b", EntryType.Item, data.Length, Date, data[..BlockSize]));
+        _source.AddEntry([], new TestEntry("c", EntryType.Item, data.Length, Date, []));
+
+        // act
+        var (volume, _) = await CreateAsync();
+
+        // assert
+        Assert.Equal(data, await ReadAsync(volume, "a"));
+        Assert.Equal(data[..BlockSize], await ReadAsync(volume, "b"));
+        Assert.Empty(await ReadAsync(volume, "c"));
+        (volume as IDisposable)?.Dispose();
+    }
+
+    /// <summary>Data compressed quickly, with 2 KB of random data in each block.</summary>
+    private static byte[] CreateLargeData(int size)
+    {
+        var random = new Random(size);
+        var data = new byte[size];
+        for (var start = 0; start < size; start += BlockSize)
+        {
+            random.NextBytes(data.AsSpan(start, Math.Min(2048, size - start)));
+        }
+
+        return data;
     }
 
     [Fact]
