@@ -25,6 +25,7 @@
       <PackageReference Include="LTRData.DiscUtils.Vhd" Version="1.0.90" />
       <PackageReference Include="LTRData.DiscUtils.Vhdx" Version="1.0.90" />
       <PackageReference Include="LTRData.DiscUtils.Xfs" Version="1.0.90" />
+      <PackageReference Include="SharpCompress" Version="0.50.8" />
     </ItemGroup>
 
 </Project>
