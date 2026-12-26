@@ -257,6 +257,106 @@ public sealed class GivenArchiveVolumeCreators : IDisposable
         Assert.Equal(new AmigaMetadata(0x20, "pure"), entry.AmigaMetadata);
     }
 
+    /// <summary>
+    /// Creates an archive in a lha archive with Amiga names, protection bits and comments, and returns its files and
+    /// the files and Amiga metadata copying them to an Amiga volume gives.
+    /// </summary>
+    private async Task<(List<string> Names, Dictionary<string, (byte[]? Data, IEntry Entry)> Copied)>
+        CreateFromAmigaVolumeAsync(string extension, UaeMetadataFormat format)
+    {
+        var lhaPath = Path.Combine(_rootPath, "source.lha");
+        await using (var stream = new FileStream(lhaPath, FileMode.Create, FileAccess.ReadWrite))
+        {
+            var lhaVolume = await LhaVolume.Create(stream);
+            await WriteAsync("a_b", "plain");
+            await WriteAsync("a*b", "star");
+            await lhaVolume.SetAmigaMetadata("a*b", new AmigaMetadata(0x40, "a note"));
+            await lhaVolume.CreateContainer("what?");
+            await lhaVolume.SetAmigaMetadata("what?", new AmigaMetadata(0, "a directory"));
+            await lhaVolume.ChangeDirectory(["what?"]);
+            await WriteAsync("pure", "nested");
+            await lhaVolume.SetAmigaMetadata("pure", new AmigaMetadata(0x20, string.Empty));
+
+            async Task WriteAsync(string name, string text)
+            {
+                await using var writer = new StreamWriter(await lhaVolume.OpenWrite(name));
+                await writer.WriteAsync(text);
+            }
+        }
+
+        using var context = new NavigationContext(_rootPath) { UaeMetadata = format };
+        await OpenAsync(context, "source.lha");
+        await context.ListEntriesAsync();
+        await context.CreateVolumeAsync(GetCreator(extension), "new", NoInput, context.GetVolumeCreatorEntries(), null);
+        await OpenAsync(context, "new" + extension);
+        using var location = await context.OpenLocationAsync();
+        var names = (await ReadAllAsync(location.Volume)).Keys.ToList();
+        var target = await LhaVolume.Create(new MemoryStream());
+        await location.Volume.CopyToAsync(await location.Volume.ListEntries().ToListAsync(), target,
+            new CopyOptions(UaeMetadata: format), null);
+        return (names, await ReadAllAsync(target));
+    }
+
+    [Theory]
+    [InlineData(".zip", UaeMetadataFormat.UaeFsDb)]
+    [InlineData(".zip", UaeMetadataFormat.UaeMetafile)]
+    [InlineData(".sqxz", UaeMetadataFormat.UaeFsDb)]
+    [InlineData(".sqxz", UaeMetadataFormat.UaeMetafile)]
+    public async Task When_SourceStoresAmigaMetadata_Then_VolumeHasItAsUaeMetadata(string extension,
+        UaeMetadataFormat format)
+    {
+        // act
+        var (names, copied) = await CreateFromAmigaVolumeAsync(extension, format);
+
+        // assert
+        Assert.DoesNotContain(names, name => name.Contains('*') || name.Contains('?'));
+        Assert.Equal(format == UaeMetadataFormat.UaeFsDb ? 2 : 3, names.Count(name =>
+            name.EndsWith(format == UaeMetadataFormat.UaeFsDb ? "_UAEFSDB.___" : ".uaem")));
+        Assert.Equal(["a*b", "a_b", "what?/", "what?/pure"], copied.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("star"u8.ToArray(), copied["a*b"].Data);
+        Assert.Equal("nested"u8.ToArray(), copied["what?/pure"].Data);
+        Assert.Equal(new AmigaMetadata(0x40, "a note"), copied["a*b"].Entry.AmigaMetadata);
+        Assert.Equal(new AmigaMetadata(0, "a directory"), copied["what?/"].Entry.AmigaMetadata);
+        Assert.Equal(new AmigaMetadata(0x20, string.Empty), copied["what?/pure"].Entry.AmigaMetadata);
+    }
+
+    [Fact]
+    public async Task When_SourceStoresAmigaMetadataAndUaeMetadataIsOff_Then_ZipHasSafeUniqueNamesOnly()
+    {
+        // act
+        var (names, copied) = await CreateFromAmigaVolumeAsync(".zip", UaeMetadataFormat.None);
+
+        // assert
+        Assert.Equal(4, names.Count);
+        Assert.Contains("what_/pure", names);
+        Assert.Equal("plain"u8.ToArray(), copied["a_b"].Data);
+        var renamed = Assert.Single(names, name => name.StartsWith("a_b") && name != "a_b");
+        Assert.Equal("star"u8.ToArray(), copied[renamed].Data);
+    }
+
+    [Fact]
+    public async Task When_MarkedEntriesHaveUaeMetadata_Then_ZipHasOnlyTheirs()
+    {
+        // arrange: metafiles, written again in the format of the settings
+        foreach (var name in new[] { "random.bin", "zero.txt" })
+        {
+            await File.WriteAllBytesAsync(Path.Combine(_rootPath, name + ".uaem"), UaeMetafileWriter.Build(
+                new UaeMetafile { ProtectionBits = "-s--rwed", Date = Date, Comment = name }));
+        }
+
+        using var context = new NavigationContext(_rootPath) { UaeMetadata = UaeMetadataFormat.UaeFsDb };
+        context.SetMark((await context.ListEntriesAsync()).Single(entry => entry.Name == "zero.txt"), true);
+
+        // act
+        await context.CreateVolumeAsync(GetCreator(".zip"), "marked", NoInput, context.GetVolumeCreatorEntries(), null);
+
+        // assert
+        var archive = await ReadArchiveAsync("marked.zip");
+        Assert.Equal(["_UAEFSDB.___", "zero.txt"], archive.Keys.Order(StringComparer.Ordinal));
+        var node = Assert.Single(UaeMetadataReader.ReadFsDbNodes(archive["_UAEFSDB.___"].Data!)!).Node;
+        Assert.Equal(("zero.txt", new AmigaMetadata(0x40, "zero.txt")), (node.NormalName, node.Metadata));
+    }
+
     [Fact]
     public async Task When_NameCantBeStoredInLha_Then_IOExceptionIsThrownAndFileIsDeleted()
     {

@@ -8,7 +8,7 @@ The Zip plugin adds zip archives to Hst Commander. It is included with Hst Comma
 - Directories are the archive's directory entries plus the directories in the file paths, so archives without directory entries are browsed as well. Both `/` and `\` separate directories.
 - Files can be copied out of archives, viewed with F3 and opened as images, e.g. an adf or ISO image inside a zip archive.
 - **Zip archives are writable** when the file is (a local file or a file on an SMB share, not one inside another image): files and directories copied or moved into an archive are added compressed with deflate (or stored when that isn't smaller), and entries can be renamed, deleted and edited. Archives larger than 4 GB or with more than 65535 entries are written with zip64 records.
-- **Creating zip archives** with F9 (`Zip archive`) of the marked entries, or all entries when none are marked. Files can be copied into them afterwards.
+- **Creating zip archives** with F9 (`Zip archive`) of the marked entries, or all entries when none are marked. Amiga names, protection bits and comments are stored as UAE metadata. Files can be copied into them afterwards.
 
 ## Volumes
 
