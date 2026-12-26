@@ -63,7 +63,7 @@ Copy the list into the release's pull request or an issue and tick it per OS and
 - [ ] Enter opens `dirs-files.zip` (make one), `.lha`, `.lzx`, `.7z` and `.rar` from the test data and an ISO image; Backspace at their root goes back. Ctrl+PageDown opens a file as a volume.
 - [ ] F9 creates an Amiga disk file (formatted) and an exFAT image; all open, files copied into them are listed after leaving and opening them again, and the other pane sees the same contents.
 - [ ] F9 creates zip and lha archives and a SquashFS image (.sqxz) of the marked entries, and of all entries when none are marked, showing the progress; they open with the same files, and files can be copied into the zip and lha archives. Cancelling deletes the file and asks the fields again. After changing `SquashFsWriter` or `XzBlockEncoder`, also check an image on Linux, as Hst Commander reading it back doesn't tell whether others can: `unsquashfs` it and mount it (`mount -t squashfs -o loop,ro`), e.g. in a privileged Docker container, and compare the files.
-- [ ] `special_chars.lha` copied to a local directory keeps the Amiga names, protection bits and comments as UAE metadata (Properties shows them), and copied into the adf they're kept as they are.
+- [ ] `special_chars.lha` copied to a local directory keeps the Amiga names, protection bits and comments as UAE metadata (Properties shows them), and copied into the adf they're kept as they are. A zip archive created with F9 inside it has them as UAE metadata.
 
 ### File operations
 

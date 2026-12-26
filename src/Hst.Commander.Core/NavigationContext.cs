@@ -2974,12 +2974,20 @@ public sealed class NavigationContext : IDisposable
         {
             var source = location.Volume;
             var sourceEntries = entries;
-            if (creator.StoresAmigaMetadata && uaeMetadata != UaeMetadataFormat.None &&
-                !await source.SupportsAmigaMetadata(cancellationToken))
+            MappedSourceVolume? mappedSource = null;
+            if (!creator.StoresAmigaMetadata)
             {
-                var uaeSource = new UaeSourceVolume(source);
-                sourceEntries = await uaeSource.GetEntriesAsync(entries, cancellationToken);
-                source = uaeSource;
+                mappedSource = new UaeTargetVolume(source, uaeMetadata);
+            }
+            else if (uaeMetadata != UaeMetadataFormat.None && !await source.SupportsAmigaMetadata(cancellationToken))
+            {
+                mappedSource = new UaeSourceVolume(source);
+            }
+
+            if (mappedSource != null)
+            {
+                sourceEntries = await mappedSource.GetEntriesAsync(entries, cancellationToken);
+                source = mappedSource;
             }
 
             await creator.Create(stream, values, source, sourceEntries, creatorProgress, cancellationToken);

@@ -11,6 +11,7 @@ public interface IContentVolumeCreator : IVolumeCreator
     /// True when the volume stores Amiga names, protection bits and comments (e.g. lha archives). The entries of
     /// a source not storing them, like a local directory, then have the ones of their UAE metadata
     /// (<see cref="IEntry.AmigaMetadata" />) and the metadata files are left out, unless turned off in the settings.
+    /// When false, the source has them as UAE metadata files among its entries, like copying writes them.
     /// </summary>
     bool StoresAmigaMetadata => false;
 
