@@ -8,7 +8,7 @@ namespace Hst.Commander.Plugins.Disk;
 /// with FAT, exFAT or NTFS, or read-only ext2/3/4, XFS, Btrfs, HFS+, SquashFS or UDF are mounted by the plugin (see
 /// <see cref="FileSystems" />), other partitions are opened by the file volume providers of Hst Commander and other
 /// plugins (<see cref="IPluginHost.OpenVolume" />), e.g. PiStorm partitions with a rigid disk block by the Amiga plugin.
-/// The file systems without a partition table are opened too, and exFAT ones created with F9.
+/// The file systems without a partition table are opened too, and exFAT and SquashFS ones created with F9.
 /// </summary>
 public class DiskPlugin : IPlugin
 {
@@ -18,7 +18,7 @@ public class DiskPlugin : IPlugin
 
     public IEnumerable<IFileVolumeProvider> FileVolumeProviders { get; }
 
-    public IEnumerable<IVolumeCreator> VolumeCreators { get; } = [new ExFatVolumeCreator()];
+    public IEnumerable<IVolumeCreator> VolumeCreators { get; } = [new ExFatVolumeCreator(), new SquashFsVolumeCreator()];
 
     public DiskPlugin()
     {

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text;
 using DiscUtils;
 using DiscUtils.Ext;
 using DiscUtils.Fat;
@@ -19,6 +20,8 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
     private const char Separator = '\\';
     private static readonly char[] InvalidNameCharacters = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
     /// <summary>Maximum length of names on FAT, exFAT and NTFS in UTF-16 code units.</summary>
     private const int MaxNameLength = 255;
 
@@ -31,6 +34,13 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
     private readonly string? _volumeLabel;
     private readonly IDisposable? _resource;
     private readonly VolumeSpace? _space;
+    private readonly bool _utf8Names;
+
+    /// <summary>
+    /// Names read as Latin-1 that aren't UTF-8 and are shown as DiscUtils reads them (see <see cref="DecodeName" />).
+    /// </summary>
+    private readonly HashSet<string> _latin1Names = new(StringComparer.Ordinal);
+
     private List<string> _currentPathComponents = [];
 
     /// <param name="name">Name of the volume.</param>
@@ -45,8 +55,13 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
     /// Free space and size of a read-only file system whose DiscUtils implementation doesn't tell them (XFS), null to
     /// read them from the file system.
     /// </param>
+    /// <param name="utf8Names">
+    /// True for file systems storing names in UTF-8 whose DiscUtils implementation reads them as Latin-1 (SquashFS).
+    /// Only for read-only file systems.
+    /// </param>
     public DiscFileSystemVolume(string name, DiscFileSystem fileSystem, bool caseSensitive = false,
-        string? volumeLabel = null, IDisposable? resource = null, VolumeSpace? space = null)
+        string? volumeLabel = null, IDisposable? resource = null, VolumeSpace? space = null,
+        bool utf8Names = false)
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
 
@@ -56,6 +71,7 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
         _volumeLabel = volumeLabel;
         _resource = resource;
         _space = space;
+        _utf8Names = utf8Names;
     }
 
     private StringComparer NameComparer => _caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
@@ -107,11 +123,11 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
         {
             var directoryInfo = _fileSystem.GetDirectoryInfo(GetPath(_currentPathComponents));
             return directoryInfo.GetDirectories()
-                .Select(directory => (IEntry)new DiscEntry(directory.Name, EntryType.Container, null,
+                .Select(directory => (IEntry)new DiscEntry(DecodeName(directory.Name), EntryType.Container, null,
                     directory.LastWriteTimeUtc, ToEntryAttributes(directory.Attributes)))
                 .OrderBy(entry => entry.Name, NameComparer)
                 .Concat(directoryInfo.GetFiles()
-                    .Select(file => new DiscEntry(file.Name, EntryType.Item, file.Length, file.LastWriteTimeUtc,
+                    .Select(file => new DiscEntry(DecodeName(file.Name), EntryType.Item, file.Length, file.LastWriteTimeUtc,
                         ToEntryAttributes(file.Attributes)))
                     .OrderBy(entry => entry.Name, NameComparer))
                 .ToList();
@@ -337,8 +353,8 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
         return Run(() =>
         {
             var directoryInfo = _fileSystem.GetDirectoryInfo(GetPath(directoryPathComponents));
-            var entries = directoryInfo.GetDirectories().Select(info => new FoundEntry(info.Name, true))
-                .Concat(directoryInfo.GetFiles().Select(info => new FoundEntry(info.Name, false)))
+            var entries = directoryInfo.GetDirectories().Select(info => new FoundEntry(DecodeName(info.Name), true))
+                .Concat(directoryInfo.GetFiles().Select(info => new FoundEntry(DecodeName(info.Name), false)))
                 .ToList();
             return entries.FirstOrDefault(entry => entry.Name.Equals(name, StringComparison.Ordinal)) ??
                    (_caseSensitive
@@ -349,7 +365,35 @@ public sealed class DiscFileSystemVolume : IVolume, IDisposable
 
     private string GetPath(string name) => GetPath([.._currentPathComponents, name]);
 
-    private static string GetPath(IEnumerable<string> pathComponents) => string.Join(Separator, pathComponents);
+    private string GetPath(IEnumerable<string> pathComponents) =>
+        string.Join(Separator, pathComponents.Select(EncodeName));
+
+    /// <summary>
+    /// Name of an entry read by DiscUtils, decoded from UTF-8 when it reads the names as Latin-1. A name that isn't UTF-8
+    /// is kept, and remembered for <see cref="EncodeName" />.
+    /// </summary>
+    private string DecodeName(string name)
+    {
+        if (!_utf8Names || Ascii.IsValid(name))
+        {
+            return name;
+        }
+
+        try
+        {
+            return StrictUtf8.GetString(Encoding.Latin1.GetBytes(name));
+        }
+        catch (DecoderFallbackException)
+        {
+            _latin1Names.Add(name);
+            return name;
+        }
+    }
+
+    /// <summary>Name DiscUtils finds an entry by, the reverse of <see cref="DecodeName" />.</summary>
+    private string EncodeName(string name) => !_utf8Names || _latin1Names.Contains(name)
+        ? name
+        : Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(name));
 
     /// <summary>
     /// Checks a new name: FAT, exFAT, NTFS and DiscUtils don't allow the invalid characters and characters below

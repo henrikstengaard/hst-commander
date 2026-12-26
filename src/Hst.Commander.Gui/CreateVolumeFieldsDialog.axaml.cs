@@ -19,12 +19,19 @@ public partial class CreateVolumeFieldsDialog : Window
 
     /// <param name="creator">Volume creator to enter the fields of.</param>
     /// <param name="previousInput">Input shown instead of the defaults, e.g. after creating failed.</param>
-    public CreateVolumeFieldsDialog(IVolumeCreator creator, VolumeCreatorInput? previousInput)
+    /// <param name="contentsText">
+    ///     Text of the entries the volume is filled with (see <see cref="NavigationContext.GetVolumeCreatorContentsText" />),
+    ///     null for empty volumes.
+    /// </param>
+    public CreateVolumeFieldsDialog(IVolumeCreator creator, VolumeCreatorInput? previousInput,
+        string? contentsText = null)
     {
         InitializeComponent();
         Title = $"Create {creator.Name}";
         FileNameLabel.Text = $"File name ({creator.FileExtension}) *:";
         FileNameTextBox.Text = previousInput?.FileName ?? string.Empty;
+        ContentsText.Text = contentsText;
+        ContentsText.IsVisible = contentsText != null;
 
         // each field gets a text box, check box or drop-down list, its input read on OK
         var inputs = new List<(VolumeCreatorField Field, Func<object?> GetInput)>();

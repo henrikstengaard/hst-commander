@@ -1372,7 +1372,8 @@ public partial class MainWindow : Window
         VolumeCreatorInput? input = null;
         while (creator != null)
         {
-            input = await new CreateVolumeFieldsDialog(creator, input).ShowDialog<VolumeCreatorInput?>(this);
+            input = await new CreateVolumeFieldsDialog(creator, input,
+                pane.NavigationContext.GetVolumeCreatorContentsText(creator)).ShowDialog<VolumeCreatorInput?>(this);
             if (input == null)
             {
                 // icons may have been stopped by a failed attempt
@@ -1382,7 +1383,17 @@ public partial class MainWindow : Window
 
             try
             {
-                await pane.CreateVolumeAsync(creator, input);
+                if (creator is IContentVolumeCreator contentCreator)
+                {
+                    if (!await CreateContentVolumeAsync(pane, contentCreator, input))
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    await pane.CreateVolumeAsync(creator, input);
+                }
             }
             catch (Exception exception)
             {
@@ -1395,6 +1406,34 @@ public partial class MainWindow : Window
         }
 
         pane.FocusEntries();
+    }
+
+    /// <summary>
+    ///     Creates a volume filled with the marked entries, or all entries, of a pane, showing the progress while creating.
+    ///     Returns false when it was cancelled, so the fields are asked again.
+    /// </summary>
+    private async Task<bool> CreateContentVolumeAsync(PaneView pane, IContentVolumeCreator creator,
+        VolumeCreatorInput input)
+    {
+        var entries = pane.NavigationContext.GetVolumeCreatorEntries();
+        pane.StopIcons();
+        var progressDialog = new CopyProgressDialog((progress, _, cancellationToken) =>
+            pane.NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values, entries, progress,
+                cancellationToken), "Create");
+        await progressDialog.ShowDialog(this);
+
+        switch (progressDialog.Exception)
+        {
+            case null:
+                pane.NavigationContext.ClearMarks();
+                await pane.RefreshEntriesAsync();
+                return true;
+            case OperationCanceledException:
+                return false;
+            default:
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(progressDialog.Exception);
+                return false;
+        }
     }
 
     /// <summary>

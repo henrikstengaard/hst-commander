@@ -2096,7 +2096,8 @@ public sealed class MainWindow : Window
         VolumeCreatorInput? input = null;
         while (creator != null)
         {
-            var fieldsDialog = new CreateVolumeFieldsDialog(creator, input, _palette);
+            var fieldsDialog = new CreateVolumeFieldsDialog(creator, input, _palette,
+                pane.NavigationContext.GetVolumeCreatorContentsText(creator));
             TuiApp.App.Run(fieldsDialog);
             input = fieldsDialog.Result;
             fieldsDialog.Dispose();
@@ -2107,7 +2108,19 @@ public sealed class MainWindow : Window
 
             try
             {
-                await pane.NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values);
+                if (creator is IContentVolumeCreator contentCreator)
+                {
+                    await CreateContentVolumeAsync(pane, contentCreator, input);
+                }
+                else
+                {
+                    await pane.NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // the fields are asked again
+                continue;
             }
             catch (Exception exception)
             {
@@ -2121,6 +2134,26 @@ public sealed class MainWindow : Window
         }
 
         pane.TableView.SetFocus();
+    }
+
+    /// <summary>
+    ///     Creates a volume filled with the marked entries, or all entries, of a pane in the background, showing the
+    ///     progress while creating.
+    /// </summary>
+    private async Task CreateContentVolumeAsync(Pane pane, IContentVolumeCreator creator, VolumeCreatorInput input)
+    {
+        var entries = pane.NavigationContext.GetVolumeCreatorEntries();
+        var progressDialog = new CopyProgressDialog(_palette, "Create");
+        var progress = new UiProgress<CopyProgress>(value => UiThread.Post(() => progressDialog.Update(value)));
+        var cancellationToken = progressDialog.CancellationToken;
+        var createTask = Task.Run(() => pane.NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values,
+            entries, progress, cancellationToken));
+        _ = createTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
+        TuiApp.App.Run(progressDialog);
+        progressDialog.Dispose();
+
+        await createTask;
+        pane.NavigationContext.ClearMarks();
     }
 
     private static IEntry? GetCurrentEntry(Pane pane)

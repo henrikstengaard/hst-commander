@@ -41,7 +41,7 @@ Hst Commander comes with two front-ends that have the same functionality:
 - The clipboard (Ctrl+C, Ctrl+X, Ctrl+V), also with Explorer and other applications, including entries inside images.
 - Drag and drop with other applications and between the panes (GUI).
 - Keeping Amiga names, protection bits and comments when copying between Amiga volumes, and storing them as UAE metadata (UAEFSDB or FS-UAE metafiles) on other volumes.
-- Creating volumes with F9: empty, formatted or bootable Amiga disk files, exFAT file systems as sparse files and empty zip and lha archives.
+- Creating volumes with F9: empty, formatted or bootable Amiga disk files, exFAT file systems as sparse files, empty zip and lha archives, and compressed SquashFS images (.sqxz) of the marked or all entries.
 - Searching by name (wildcards or regular expressions) and contents (text, regular expressions or hex values), optionally inside images and archives, and quick search in a pane by typing.
 - Selecting entries one by one, as a group with wildcards or regular expressions, or inverting the selection, and sorting by name, size or date.
 - Properties of files, directories, partitions and drives, with the contents counted in the background, and changing attributes, Amiga protection bits, comments and icon tooltypes.
@@ -274,7 +274,7 @@ Local builds include the SMB plugin. See [docs/application.md](docs/application.
 | [`Hst.Commander.Plugins.Zip`](src/Hst.Commander.Plugins.Zip/readme.md) | Zip archives (default plugin) |
 | [`Hst.Commander.Plugins.LhaLzx`](src/Hst.Commander.Plugins.LhaLzx/readme.md) | Lha and lzx archives (default plugin) |
 | [`Hst.Commander.Plugins.Archives`](src/Hst.Commander.Plugins.Archives/readme.md) | Rar, 7z and tar archives and gzip, xz, bzip2, zstd and compress (.Z) files (default plugin) |
-| [`Hst.Commander.Plugins.Disk`](src/Hst.Commander.Plugins.Disk/readme.md) | MBR/GPT and VHD/VHDX/VDI/DMG disk images with FAT, exFAT, NTFS, ext, XFS, Btrfs, HFS+, SquashFS and UDF, PiStorm and hybrid disks, and creating exFAT file systems (default plugin) |
+| [`Hst.Commander.Plugins.Disk`](src/Hst.Commander.Plugins.Disk/readme.md) | MBR/GPT and VHD/VHDX/VDI/DMG disk images with FAT, exFAT, NTFS, ext, XFS, Btrfs, HFS+, SquashFS and UDF, PiStorm and hybrid disks, and creating exFAT file systems and SquashFS images (default plugin) |
 | [`Hst.Commander.Plugins.Amiga`](src/Hst.Commander.Plugins.Amiga/readme.md) | Amiga adf, RDB and partition images, `.info` icons, Workbench navigation mode, Amiga pictures, comment and tooltypes tabs (default plugin) |
 | [`Hst.Commander.Plugins.PhysicalDisk`](src/Hst.Commander.Plugins.PhysicalDisk/readme.md) | Internal and external physical disks, opened like disk images (default plugin) |
 | [`Hst.Commander.Plugins.Ftp`](src/Hst.Commander.Plugins.Ftp/readme.md) | FTP, FTPS and SFTP servers (default plugin) |

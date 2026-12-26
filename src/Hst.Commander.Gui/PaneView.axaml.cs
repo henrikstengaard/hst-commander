@@ -679,11 +679,16 @@ public partial class PaneView : UserControl
     /// </summary>
     public async Task CreateVolumeAsync(IVolumeCreator creator, VolumeCreatorInput input)
     {
-        // icons of files inside images are read from the pane's volume, so stop before writing to it
-        _iconsCancellation?.Cancel();
+        StopIcons();
         await NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values);
         await RefreshEntriesAsync();
     }
+
+    /// <summary>
+    ///     Stops reading icons, which are read from the pane's volume for files inside images, before writing to it. They
+    ///     are read again when the entries are refreshed.
+    /// </summary>
+    public void StopIcons() => _iconsCancellation?.Cancel();
 
     /// <summary>Renames an entry in the current location and selects it, see <see cref="NavigationContext.RenameAsync" />.</summary>
     public Task RenameAsync(IEntry entry, string newName) =>
