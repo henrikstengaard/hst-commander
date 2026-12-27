@@ -319,6 +319,53 @@ public class GivenNavigationContextOpeningImages
     }
 
     [Fact]
+    public async Task When_OpenZipFileInUseByAnotherApplication_Then_IOExceptionIsThrownAndFileIsNotStarted()
+    {
+        // only Windows stops files open in other applications from being read
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // arrange
+        var rootPath = CreateTempDirectory();
+        var path = Path.Combine(rootPath, "archive.zip");
+        await File.WriteAllBytesAsync(path, ZipTestData.CreateZipWithDirectoriesAndFiles());
+        var startedFiles = new List<string>();
+        try
+        {
+            using var navigationContext = new NavigationContext(rootPath, startedFiles.Add);
+            var entries = await navigationContext.ListEntriesAsync();
+            var entry = entries.First(entry => entry.Name == "archive.zip");
+            var detected = new List<IEntry>();
+
+            // act - the file is open without sharing it
+            IOException exception;
+            await using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                exception = await Assert.ThrowsAsync<IOException>(() => navigationContext.OpenEntryAsync(entry));
+                await navigationContext.DetectVolumeFilesAsync(entries, detected.Add);
+            }
+
+            // assert - nothing is started and detecting the listed files ignores the file
+            Assert.Equal(NavigationContext.GetFileInUseMessage("archive.zip"), exception.Message);
+            Assert.Empty(startedFiles);
+            Assert.Empty(detected);
+            Assert.False(navigationContext.IsInImage);
+
+            // act - the file is closed again
+            await navigationContext.OpenEntryAsync(entry);
+
+            // assert
+            Assert.True(navigationContext.IsInImage);
+        }
+        finally
+        {
+            Directory.Delete(rootPath, true);
+        }
+    }
+
+    [Fact]
     public async Task When_OpenFileNotDetectedAsVolume_Then_IOExceptionIsThrownAndFileIsNotStarted()
     {
         // arrange
