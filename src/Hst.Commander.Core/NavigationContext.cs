@@ -444,7 +444,8 @@ public sealed class NavigationContext : IDisposable
                     await context._nestedVolume.ChangeDirectory([entry.Name], cancellationToken);
                 }
                 else if (entry == null ||
-                         !await context.OpenImageAsync(entry, _fileVolumeProviders, true, cancellationToken))
+                         !await context.OpenImageAsync(entry, _fileVolumeProviders, ReadErrorHandling.Ignore,
+                             cancellationToken))
                 {
                     throw new IOException($"Location '{location}' not found");
                 }
@@ -1403,9 +1404,11 @@ public sealed class NavigationContext : IDisposable
         }
 
         // files detected by any file volume provider, e.g. ISO images or zip archives (also with other extensions like
-        // .nupkg), are browsed as images; local files that can't be read are started, errors reading other files,
-        // e.g. a physical disk without access, are thrown
-        if (await OpenImageAsync(entry, _fileVolumeProviders, localFilePath != null, cancellationToken))
+        // .nupkg), are browsed as images; local files that can't be read are started, except files in use by another
+        // application; errors reading other files, e.g. a physical disk without access, are thrown
+        if (await OpenImageAsync(entry, _fileVolumeProviders,
+                localFilePath != null ? ReadErrorHandling.IgnoreUnlessInUse : ReadErrorHandling.Throw,
+                cancellationToken))
         {
             return;
         }
@@ -1453,7 +1456,7 @@ public sealed class NavigationContext : IDisposable
             return;
         }
 
-        if (!await OpenImageAsync(entry, _fileVolumeProviders, false, cancellationToken))
+        if (!await OpenImageAsync(entry, _fileVolumeProviders, ReadErrorHandling.Throw, cancellationToken))
         {
             throw new IOException($"'{entry.Name}' can't be opened as a volume");
         }
@@ -1510,7 +1513,7 @@ public sealed class NavigationContext : IDisposable
                 try
                 {
                     fileVolumeProvider = await Task.Run(() => DetectFileVolumeProviderAsync(entry.Name,
-                        _fileVolumeProviders, openRead, true, cancellationToken), cancellationToken);
+                        _fileVolumeProviders, openRead, ReadErrorHandling.Ignore, cancellationToken), cancellationToken);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
@@ -1539,17 +1542,44 @@ public sealed class NavigationContext : IDisposable
         }
     }
 
+    /// <summary>What detecting a file as an image does when the file can't be read.</summary>
+    private enum ReadErrorHandling
+    {
+        /// <summary>The error is thrown.</summary>
+        Throw,
+
+        /// <summary>The file isn't detected.</summary>
+        Ignore,
+
+        /// <summary>
+        ///     The file isn't detected, except that a file in use by another application throws an
+        ///     <see cref="IOException" /> saying so (see <see cref="GetFileInUseMessage" />).
+        /// </summary>
+        IgnoreUnlessInUse
+    }
+
+    /// <summary>Error shown when opening a local file another application has open without sharing it.</summary>
+    public static string GetFileInUseMessage(string name) =>
+        $"'{name}' is in use by another application. Close it there and try again.";
+
+    /// <summary>
+    ///     True for the Windows errors ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION. Other systems don't stop
+    ///     files open in other applications from being read.
+    /// </summary>
+    private static bool IsFileInUse(Exception exception) =>
+        exception is IOException { HResult: unchecked((int)0x80070020) or unchecked((int)0x80070021) };
+
     /// <summary>
     ///     Opens an item in the current location as an image when one of the file volume providers detects it, e.g.
     ///     by its magic signature, and pushes its volume. Returns false when none detects it, or when the file can't
-    ///     be read and <paramref name="ignoreReadErrors" /> is true.
+    ///     be read and <paramref name="readErrorHandling" /> ignores the error.
     /// </summary>
     private async Task<bool> OpenImageAsync(IEntry entry, IEnumerable<IFileVolumeProvider> fileVolumeProviders,
-        bool ignoreReadErrors, CancellationToken cancellationToken)
+        ReadErrorHandling readErrorHandling, CancellationToken cancellationToken)
     {
         var volume = _nestedVolume;
         var fileVolumeProvider = await DetectFileVolumeProviderAsync(entry.Name, fileVolumeProviders.ToList(),
-            token => OpenFileAsync(volume, entry.Name, token), ignoreReadErrors, cancellationToken);
+            token => OpenFileAsync(volume, entry.Name, token), readErrorHandling, cancellationToken);
         if (fileVolumeProvider == null)
         {
             return false;
@@ -1572,13 +1602,12 @@ public sealed class NavigationContext : IDisposable
     }
 
     /// <summary>
-    ///     The first file volume provider detecting a file, null when none does. Files that can't be read, e.g. locked
-    ///     by another process, are not detected when <paramref name="ignoreReadErrors" /> is true, so local files are
-    ///     started as usual.
+    ///     The first file volume provider detecting a file, null when none does. <paramref name="readErrorHandling" />
+    ///     tells whether files that can't be read throw or aren't detected.
     /// </summary>
     private static async Task<IFileVolumeProvider?> DetectFileVolumeProviderAsync(string name,
         IReadOnlyList<IFileVolumeProvider> fileVolumeProviders, Func<CancellationToken, Task<Stream>> openRead,
-        bool ignoreReadErrors, CancellationToken cancellationToken)
+        ReadErrorHandling readErrorHandling, CancellationToken cancellationToken)
     {
         if (fileVolumeProviders.Count == 0)
         {
@@ -1611,7 +1640,13 @@ public sealed class NavigationContext : IDisposable
                 }
             }
         }
-        catch (Exception exception) when (ignoreReadErrors && exception is IOException or UnauthorizedAccessException
+        catch (Exception exception) when (readErrorHandling == ReadErrorHandling.IgnoreUnlessInUse &&
+                                          IsFileInUse(exception))
+        {
+            throw new IOException(GetFileInUseMessage(name), exception);
+        }
+        catch (Exception exception) when (readErrorHandling != ReadErrorHandling.Throw &&
+                                          exception is IOException or UnauthorizedAccessException
                                               or NotSupportedException)
         {
             return null;
@@ -2706,7 +2741,7 @@ public sealed class NavigationContext : IDisposable
     {
         try
         {
-            if (!await OpenImageAsync(entry, _fileVolumeProviders, true, cancellationToken))
+            if (!await OpenImageAsync(entry, _fileVolumeProviders, ReadErrorHandling.Ignore, cancellationToken))
             {
                 return;
             }
