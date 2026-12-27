@@ -46,7 +46,8 @@ internal sealed class UaeTargetVolume(IVolume source, UaeMetadataFormat format) 
             }
 
             var node = metadata.Find(entry.Name);
-            if (!storesMetadata && node == null)
+            // entries can have Amiga metadata in a volume not storing it for all entries, e.g. in a zip archive
+            if (!storesMetadata && node == null && entry.AmigaMetadata == null)
             {
                 directory.Add(entry, entry.Name, null);
                 continue;

@@ -113,9 +113,12 @@ public static class VolumeCopy
                 var amigaName = item.Directory.Count == 0 && options.TargetName != null
                     ? options.TargetName
                     : item.AmigaName ?? item.Entry.Name;
-                // entries without metadata copied between volumes not storing Amiga metadata keep their names
+                // entries without metadata copied between volumes not storing Amiga metadata keep their names; entries
+                // can have Amiga metadata in a volume not storing it for all entries, e.g. in a zip archive
                 var writer = metadataMode == MetadataMode.WriteUae ||
-                             (metadataMode == MetadataMode.CopyUae && item.AmigaName != null)
+                             (metadataMode == MetadataMode.CopyUae && item.AmigaName != null) ||
+                             (metadataMode is MetadataMode.CopyUae or MetadataMode.None &&
+                              item.Entry.AmigaMetadata != null)
                     ? await GetWriterAsync(destination, itemDestinationDirectory, options.UaeMetadata, writers,
                         cancellationToken)
                     : null;
@@ -217,10 +220,13 @@ public static class VolumeCopy
     /// <summary>How Amiga names, protection bits and comments are copied, by the volumes storing them or not.</summary>
     private enum MetadataMode
     {
-        /// <summary>Neither volume stores them, entries are copied as they are.</summary>
+        /// <summary>The destination doesn't store them, entries without them are copied as they are.</summary>
         None,
 
-        /// <summary>Both volumes store them, they are copied as they are.</summary>
+        /// <summary>
+        /// The destination stores them and UAE metadata isn't read in the source: those of the source's entries are
+        /// copied as they are.
+        /// </summary>
         Amiga,
 
         /// <summary>Only the source stores them, they are written as UAE metadata in the destination.</summary>
@@ -242,8 +248,9 @@ public static class VolumeCopy
                 await destination.SupportsAmigaMetadata(cancellationToken)) switch
             {
                 (true, true) => MetadataMode.Amiga,
+                (false, true) when format == UaeMetadataFormat.None => MetadataMode.Amiga,
                 (true, false) => MetadataMode.WriteUae,
-                (false, true) when format != UaeMetadataFormat.None => MetadataMode.ReadUae,
+                (false, true) => MetadataMode.ReadUae,
                 (false, false) when format != UaeMetadataFormat.None => MetadataMode.CopyUae,
                 _ => MetadataMode.None
             };

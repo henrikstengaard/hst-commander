@@ -160,7 +160,10 @@ public sealed class VolumeDragSource : IDisposable
 
             var node = metadata.Find(entry.Name);
             var amigaName = node?.AmigaName ?? entry.Name;
-            var entryWriter = metadataMode == MetadataMode.Write || node != null ? writer : null;
+            // entries can have Amiga metadata in a volume not storing it for all entries, e.g. in a zip archive
+            var entryWriter = metadataMode == MetadataMode.Write || node != null || entry.AmigaMetadata != null
+                ? writer
+                : null;
             var name = entryWriter?.GetName(amigaName) ??
                        GetUniqueName(UaeMetadataWriter.GetLocalName(entry.Name), usedNames);
             usedNames.Add(name);
