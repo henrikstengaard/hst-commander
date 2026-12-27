@@ -11,7 +11,8 @@ namespace Hst.Commander.Plugins.Zip;
 /// <see cref="ZipFileVolumeProvider.CanWrite" />): files and directories added are appended after the last entry
 /// followed by the central directory written again, and renaming, deleting or changing the date of entries writes
 /// their headers again, in place when their size is the same, otherwise the archive is written again from the first
-/// entry changed, copying the compressed data of the entries after it as it is.
+/// entry changed, copying the compressed data of the entries after it as it is. Entries added on an Amiga have
+/// Amiga metadata (see <see cref="ZipAmiga" />).
 /// </summary>
 public class ZipVolume : ArchiveVolume<int>, IDisposable
 {
@@ -35,28 +36,32 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
         {
             _readOnlyMessage = ReadOnlyMessage;
         }
-        else
-        {
-            try
-            {
-                var centralDirectory = ZipFormat.ReadCentralDirectory(stream);
-                var zipArchiveEntries = ArchiveEntries;
-                if (centralDirectory.Records.Count != zipArchiveEntries.Count)
-                {
-                    throw new InvalidDataException("The central directory of the zip archive is invalid");
-                }
 
-                _records = centralDirectory.Records
-                    .Select((record, index) => record with { FullName = zipArchiveEntries[index].FullName })
-                    .ToList();
-                _centralDirectoryOffset = centralDirectory.Offset;
-                _comment = centralDirectory.Comment;
-            }
-            catch (Exception exception) when (exception is InvalidDataException or IOException)
+        // also read for a read-only archive, as ZipArchive doesn't tell which entries were made on an Amiga
+        try
+        {
+            var centralDirectory = ZipFormat.ReadCentralDirectory(stream);
+            var zipArchiveEntries = ArchiveEntries;
+            if (centralDirectory.Records.Count != zipArchiveEntries.Count)
             {
-                _readOnlyMessage = $"{ReadOnlyMessage}: {exception.Message}";
-                _records = [];
+                throw new InvalidDataException("The central directory of the zip archive is invalid");
             }
+
+            _records = centralDirectory.Records
+                .Select((record, index) => record with
+                {
+                    FullName = ZipAmiga.IsAmiga(record)
+                        ? ZipAmiga.GetFullName(record)
+                        : zipArchiveEntries[index].FullName
+                })
+                .ToList();
+            _centralDirectoryOffset = centralDirectory.Offset;
+            _comment = centralDirectory.Comment;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException)
+        {
+            _readOnlyMessage ??= $"{ReadOnlyMessage}: {exception.Message}";
+            _records = [];
         }
 
         AddEntries();
@@ -91,7 +96,11 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
         for (var index = 0; index < zipArchiveEntries.Count; index++)
         {
             var zipArchiveEntry = zipArchiveEntries[index];
-            AddEntry(zipArchiveEntry.FullName, zipArchiveEntry.Length, GetModifiedDate(zipArchiveEntry), index);
+            // there are no records when the central directory can't be read by ZipFormat
+            var record = index < _records.Count ? _records[index] : null;
+            AddEntry(record?.FullName ?? zipArchiveEntry.FullName, zipArchiveEntry.Length,
+                GetModifiedDate(zipArchiveEntry), index,
+                record != null && ZipAmiga.IsAmiga(record) ? ZipAmiga.GetMetadata(record) : null);
         }
     }
 
@@ -130,6 +139,11 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
     /// </summary>
     private static ZipRecord WithName(ZipRecord record, string fullName)
     {
+        if (ZipAmiga.IsAmiga(record))
+        {
+            return ZipAmiga.WithText(record, fullName, ZipAmiga.GetMetadata(record).Comment);
+        }
+
         var nameBytes = Encoding.UTF8.GetBytes(fullName);
         if (nameBytes.Length > ushort.MaxValue)
         {
@@ -276,8 +290,7 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
         else if (FindDirectory(name) is { } directoryName)
         {
             var path = GetEntryPath(directoryName);
-            index = _records.FindLastIndex(record =>
-                IsDirectoryName(record.FullName) && IsPath(GetPathComponents(record.FullName), path));
+            index = FindDirectoryRecord(path);
             if (index < 0)
             {
                 // a directory only in the paths of its files gets a directory entry with the date
@@ -304,6 +317,49 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// True when the archive is writable: only entries made on an Amiga have Amiga metadata to change, others keep
+    /// UAE metadata, so the volume doesn't support Amiga metadata itself.
+    /// </summary>
+    public override Task<bool> CanSetAmigaMetadata(CancellationToken cancellationToken = default) =>
+        Task.FromResult(IsWritable);
+
+    public override Task SetAmigaMetadata(string name, AmigaMetadata metadata,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        EnsureWritable();
+
+        int index;
+        if (FindFile(name) is var (fileName, _))
+        {
+            index = FindFileRecords(GetEntryPath(fileName)).Last();
+        }
+        else if (FindDirectory(name) is { } directoryName)
+        {
+            index = FindDirectoryRecord(GetEntryPath(directoryName));
+        }
+        else
+        {
+            throw new FileNotFoundException($"'{name}' not found");
+        }
+
+        if (index < 0 || !ZipAmiga.IsAmiga(_records[index]))
+        {
+            throw new NotSupportedException($"'{name}' wasn't added to the zip archive on an Amiga");
+        }
+
+        if (ZipAmiga.GetMetadata(_records[index]) != metadata)
+        {
+            ApplyChanges(new Dictionary<int, ZipRecord?>
+            {
+                [index] = ZipAmiga.WithMetadata(_records[index], metadata)
+            });
+        }
+
+        return Task.CompletedTask;
+    }
+
     public void Dispose()
     {
         _zipArchive?.Dispose();
@@ -319,6 +375,11 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
             .Select((record, index) => (record, index))
             .Where(x => !IsDirectoryName(x.record.FullName) && IsPath(GetPathComponents(x.record.FullName), path))
             .Select(x => x.index);
+
+    /// <summary>Index of the last directory record with a path, -1 when it's only in the paths of its files.</summary>
+    private int FindDirectoryRecord(IReadOnlyList<string> path) =>
+        _records.FindLastIndex(record =>
+            IsDirectoryName(record.FullName) && IsPath(GetPathComponents(record.FullName), path));
 
     private void EnsureWritable()
     {
@@ -469,7 +530,7 @@ public class ZipVolume : ArchiveVolume<int>, IDisposable
     }
 
     /// <summary>
-    /// Changes and removes entries by index: a changed record has a new name or date, null removes the entry. Local
+    /// Changes and removes entries by index: a changed record has a new name, date or Amiga metadata, null removes the entry. Local
     /// headers changed without changing their size are written in place and entries removed at the end are cut off;
     /// otherwise the archive is written again from the first entry changed, copying the compressed data of each entry
     /// as it is. The central directory is written again after the entries.

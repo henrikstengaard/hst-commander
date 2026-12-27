@@ -28,6 +28,9 @@ internal sealed record ZipRecord
     public uint ExternalAttributes { get; init; }
     public long LocalHeaderOffset { get; init; }
 
-    /// <summary>Name of the entry, as decoded by <see cref="System.IO.Compression.ZipArchive" />.</summary>
+    /// <summary>
+    /// Name of the entry, as decoded by <see cref="System.IO.Compression.ZipArchive" />, or by <see cref="ZipAmiga" />
+    /// for an entry added on an Amiga.
+    /// </summary>
     public string FullName { get; init; } = string.Empty;
 }

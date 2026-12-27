@@ -48,7 +48,9 @@ public interface IEntry
 
     /// <summary>
     /// Amiga protection bits and comment of an entry in an Amiga file system, null for volumes without them (see
-    /// <see cref="IVolume.SupportsAmigaMetadata" />). Defaults to null.
+    /// <see cref="IVolume.SupportsAmigaMetadata" />). Volumes not storing them for all entries can have them for some,
+    /// e.g. entries added to a zip archive on an Amiga; they are copied like those of an Amiga file system. Defaults to
+    /// null.
     /// </summary>
     AmigaMetadata? AmigaMetadata => null;
 
