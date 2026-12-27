@@ -9,11 +9,11 @@ namespace Hst.Commander.Core.Tests;
 /// <summary>Zip archives with entries added on an Amiga, with protection bits and comments in the zip fields.</summary>
 public class GivenAmigaZipVolume : IDisposable
 {
-    // Info-ZIP sets r, w, e and d (0x0f) when allowed, 0x0200 for files and 0x0400 for directories, and the MS-DOS
+    // Info-ZIP sets r, w, e and d (0x0f) when allowed, 0x0400 for files and 0x0800 for directories, and the MS-DOS
     // read-only attribute (1) when writing isn't allowed
-    private const uint ScriptAttributes = 0x024f0000;
-    private const uint NotWritableAttributes = 0x020b0001;
-    private const uint DirectoryAttributes = 0x040f0010;
+    private const uint ScriptAttributes = 0x044f0000;
+    private const uint NotWritableAttributes = 0x040b0001;
+    private const uint DirectoryAttributes = 0x080f0010;
 
     private readonly string _rootPath =
         Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"hst-commander-{Guid.NewGuid()}")).FullName;
@@ -81,10 +81,10 @@ public class GivenAmigaZipVolume : IDisposable
     }
 
     [Theory]
-    [InlineData(0x020f0000u, 0x00)]
-    [InlineData(0x02ff0000u, 0xf0)]
-    [InlineData(0x02000001u, 0x0f)]
-    [InlineData(0x020d0000u, 0x02)]
+    [InlineData(0x040f0000u, 0x00)]
+    [InlineData(0x04ff0000u, 0xf0)]
+    [InlineData(0x04000001u, 0x0f)]
+    [InlineData(0x040d0000u, 0x02)]
     // stored like on Amiga disks by other tools, so the read-only attribute doesn't match the write bit
     [InlineData(0x00000000u, 0x00)]
     [InlineData(0x00420000u, 0x42)]
@@ -98,6 +98,29 @@ public class GivenAmigaZipVolume : IDisposable
         // assert
         Assert.Equal(new AmigaMetadata(protectionBits, string.Empty),
             (await GetEntryAsync(volume, "file")).AmigaMetadata);
+    }
+
+    [Fact]
+    public async Task When_ArchiveIsMadeOnAnAmiga_Then_NamesAndProtectionBitsAreReadAndKept()
+    {
+        // arrange: made with Info-ZIP's zip 2.3 on an Amiga, without comments
+        var (volume, _) = await OpenAsync(await File.ReadAllBytesAsync(ArchiveTestData.GetPath("special_chars.zip")));
+        var local = new LocalVolume(_rootPath);
+        var destination = await LhaVolume.Create(new MemoryStream());
+
+        // act: through a local directory, which can't store all of the names on Windows
+        await volume.CopyToAsync(await volume.ListEntries().ToListAsync(), local);
+        await local.CopyToAsync(await local.ListEntries().ToListAsync(), destination);
+
+        // assert
+        foreach (var readVolume in new IVolume[] { volume, destination })
+        {
+            var entries = await readVolume.ListEntries().ToListAsync();
+            Assert.Equal(["dir1*", "dir2", "file1*", "file2<", "file3", "file4.", "file5..", "file6.t", "file7..t"],
+                entries.Select(entry => entry.Name).Order(StringComparer.Ordinal));
+            Assert.All(entries, entry => Assert.Equal(
+                new AmigaMetadata(entry.Name is "dir2" or "file1*" ? 0x40 : 0, string.Empty), entry.AmigaMetadata));
+        }
     }
 
     [Theory]
