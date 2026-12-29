@@ -163,6 +163,32 @@ public class GivenJsonTheme
     }
 
     [Fact]
+    public void When_ThemesAreRead_Then_KeysAreReadableAndStandOutFromLabels()
+    {
+        Assert.All(Themes.BuiltIn.Concat(Themes.Included), theme =>
+        {
+            foreach (var colors in new[] { theme.Colors, theme.TuiColors })
+            {
+                var background = colors.KeyBackground ?? colors.ButtonBackground;
+                Assert.NotNull(colors.KeyForeground);
+                Assert.True(colors.KeyForeground != colors.ButtonForeground, theme.Id);
+                Assert.True(ThemeColor.ContrastRatio(background, colors.KeyForeground) >= 3, theme.Id);
+            }
+        });
+    }
+
+    [Fact]
+    public void When_ThemeOverridesKeyForeground_Then_ItIsKept()
+    {
+        const string json = """{ "dark": { "palette": {}, "overrides": { "key-foreground": "#123456" } } }""";
+
+        var theme = Assert.Single(JsonTheme.Parse(json, "file"));
+
+        Assert.Equal("#123456", theme.Colors.KeyForeground);
+        Assert.Equal("#123456", theme.TuiColors.KeyForeground);
+    }
+
+    [Fact]
     public void When_IncludedThemesAreRead_Then_EachHasADarkAndLightThemeWithAUniqueId()
     {
         // act

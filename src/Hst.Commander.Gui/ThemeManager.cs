@@ -71,6 +71,8 @@ public static class ThemeManager
             ["MarkedItemBackground"] = colors.MarkedItemBackground == null
                 ? Brushes.Transparent
                 : Brush(colors.MarkedItemBackground),
+            ["PanelKeyForeground"] = Brush(colors.KeyForeground ?? colors.ButtonForeground),
+            ["PanelKeyBackground"] = colors.KeyBackground == null ? Brushes.Transparent : Brush(colors.KeyBackground),
             ["AdministratorBackground"] = Brush("#C62828"),
             ["AdministratorForeground"] = Brush("#FFFFFF"),
             ["ViewerSelectionBackground"] = Brush(colors.ViewerSelectionBackground ?? colors.CursorBackground),

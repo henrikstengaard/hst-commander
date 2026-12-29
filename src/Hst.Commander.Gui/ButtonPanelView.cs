@@ -69,16 +69,23 @@ public sealed class ButtonPanelView : Border
         }
     }
 
-    /// <summary>A button of a panel with its key in bold before its label and its own colors, if any.</summary>
+    /// <summary>A button of a panel with its key in bold and the theme's key colors before its label and its own colors, if any.</summary>
     public static Button CreateButton(PanelButton panelButton, bool centerLabel)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         if (!string.IsNullOrEmpty(panelButton.Key))
         {
-            content.Children.Add(new TextBlock
+            var key = new TextBlock
             {
                 Text = panelButton.Key, FontWeight = FontWeight.Bold, Padding = new Thickness(6, 3, 0, 3)
-            });
+            };
+            // the theme's key colors (App.axaml), unless the button has its own colors they may not be readable with
+            if (panelButton.Background == null && panelButton.Foreground == null)
+            {
+                key.Classes.Add("panelKey");
+            }
+
+            content.Children.Add(key);
         }
 
         content.Children.Add(new TextBlock

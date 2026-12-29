@@ -54,9 +54,25 @@ public sealed record TuiPalette(
         var menu = Attribute(colors.MenuForeground, colors.MenuBackground);
         var dialog = Attribute(colors.DialogForeground, colors.DialogBackground);
         var cursor = Attribute(colors.CursorForeground, colors.CursorBackground);
-        var key = colors.KeyForeground != null || colors.KeyBackground != null
-            ? Attribute(colors.KeyForeground ?? colors.ButtonForeground, colors.KeyBackground ?? colors.ButtonBackground)
-            : (TuiAttribute?)null;
+        // when the key color loses its hue or becomes its background here (e.g. pink is gray with 16 colors), another
+        // highlight color of the theme that doesn't, or the label's text when there is none
+        TuiAttribute KeyAttribute(string foreground, string background)
+        {
+            var keyBackground = ConvertColor(colors.KeyBackground ?? background);
+            var key = ConvertColor(colors.KeyForeground ?? foreground);
+            if (colors.KeyForeground != null &&
+                (key == keyBackground || (IsGray(key) && !IsGray(TuiColors.Parse(colors.KeyForeground, TuiColorMode.TrueColor)))))
+            {
+                key = new[] { colors.Marked, colors.ActivePathBackground, colors.Executable }
+                    .Select(ConvertColor)
+                    .Where(color => !IsGray(color) && ContrastRatio(color, keyBackground) >= 3)
+                    .Append(ConvertColor(foreground))
+                    .First();
+            }
+
+            return new TuiAttribute(key, keyBackground);
+        }
+
         // a marked entry under the cursor in the cursor's text when the marked color is the cursor's background here
         var markedCursor = ConvertColor(colors.MarkedCursorForeground ?? colors.Marked);
         if (markedCursor == ConvertColor(colors.CursorBackground))
@@ -81,15 +97,21 @@ public sealed record TuiPalette(
                 colors.MenuFocusBackground ?? colors.CursorBackground),
             MenuHot: new TuiAttribute(ConvertColor(colors.MenuHotForeground ?? colors.ActivePathBackground),
                 ConvertColor(colors.MenuBackground)),
-            FunctionKey: key ?? menu,
+            FunctionKey: KeyAttribute(colors.MenuForeground, colors.MenuBackground),
             Dialog: dialog,
             DialogFocus: Attribute(colors.DialogFocusForeground ?? colors.CursorForeground,
                 colors.DialogFocusBackground ?? colors.CursorBackground),
             Button: Attribute(colors.ButtonForeground, colors.ButtonBackground),
             MarkedContainerBackground: colors.MarkedContainerBackground == null ? null : ConvertColor(colors.MarkedContainerBackground),
             MarkedItemBackground: colors.MarkedItemBackground == null ? null : ConvertColor(colors.MarkedItemBackground),
-            Key: key);
+            Key: KeyAttribute(colors.ButtonForeground, colors.ButtonBackground));
     }
+
+    private static bool IsGray(Color color) =>
+        Math.Max(color.R, Math.Max(color.G, color.B)) - Math.Min(color.R, Math.Min(color.G, color.B)) < 16;
+
+    private static double ContrastRatio(Color first, Color second) => ThemeColor.ContrastRatio(
+        $"#{first.R:X2}{first.G:X2}{first.B:X2}", $"#{second.R:X2}{second.G:X2}{second.B:X2}");
 
     /// <summary>
     ///     Creates a scheme with all the roles Terminal.Gui v2 draws with, so none are derived from the others. Like
