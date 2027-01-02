@@ -37,7 +37,7 @@ Hst Commander comes with two front-ends that have the same functionality:
 
 ### File operations
 
-- Copying, moving, renaming, making directories and deleting between any two locations, with progress, speed and time left (also on the taskbar or terminal tab), filters and overwrite confirmation.
+- Copying, moving, renaming, making directories and deleting between any two locations, with progress, speed and time left (also on the taskbar or terminal tab), filters and overwrite confirmation. Errors while copying or moving can be retried or skipped without stopping.
 - The clipboard (Ctrl+C, Ctrl+X, Ctrl+V), also with Explorer and other applications, including entries inside images.
 - Drag and drop with other applications and between the panes (GUI).
 - Keeping Amiga names, protection bits and comments when copying between Amiga volumes, and storing them as UAE metadata (UAEFSDB or FS-UAE metafiles) on other volumes.

@@ -1,0 +1,32 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Hst.Commander.Gui.CopyErrorDialog"
+        Title="Error"
+        SizeToContent="WidthAndHeight"
+        MinWidth="420" MaxWidth="600"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+    <StackPanel Margin="16" Spacing="16">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <!-- error icon: a white cross in a red circle, the same in all themes -->
+            <Viewbox Grid.Column="0" Width="32" Height="32" VerticalAlignment="Top">
+                <Canvas Width="16" Height="16">
+                    <Ellipse Width="15" Height="15" Canvas.Left="0.5" Canvas.Top="0.5"
+                             Fill="#D93025" Stroke="#A1241B" StrokeThickness="1" />
+                    <Path Data="M5,5 L11,11 M11,5 L5,11" Stroke="White" StrokeThickness="2"
+                          StrokeLineCap="Round" />
+                </Canvas>
+            </Viewbox>
+            <TextBlock Grid.Column="1" x:Name="MessageText" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </Grid>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button x:Name="RetryButton" Content="_Retry" MinWidth="80" HorizontalContentAlignment="Center"
+                    IsDefault="True" />
+            <Button x:Name="SkipButton" Content="_Skip" MinWidth="80" HorizontalContentAlignment="Center" />
+            <Button x:Name="SkipAllButton" Content="Skip _all" MinWidth="80" HorizontalContentAlignment="Center" />
+            <Button x:Name="CancelButton" Content="_Cancel" MinWidth="80" HorizontalContentAlignment="Center"
+                    IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

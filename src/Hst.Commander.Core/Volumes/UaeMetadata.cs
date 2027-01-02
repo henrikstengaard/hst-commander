@@ -322,6 +322,9 @@ internal sealed class UaeMetadataWriter
     private readonly bool _hasFsDbFile;
     private bool _isFsDbChanged;
 
+    /// <summary>Name of the "_UAEFSDB.___" file written by <see cref="FlushAsync" />.</summary>
+    public string FsDbFileName => _fsDbFileName;
+
     private UaeMetadataWriter(UaeMetadataFormat format, IEnumerable<IEntry> entries, UaeDirectoryMetadata metadata,
         IEnumerable<UaeMetadataNode> nodes)
     {

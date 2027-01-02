@@ -155,7 +155,7 @@ public class GivenNavigationContextCopyingManyFilesToAmigaImages : IDisposable
         // act
         var entries = await GetEntriesAsync(source);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.CopyAsync(entries, destination,
-            destination.CurrentPath, "*", progress, null, cancellation.Token));
+            destination.CurrentPath, "*", progress, null, cancellationToken: cancellation.Token));
 
         // assert: a copy of the file as it is now has the files, so they were flushed when the copy stopped
         await using (var image = new FileStream(Path.Combine(_rootPath, "destination.vhd"), FileMode.Open,
