@@ -61,6 +61,11 @@
         <Style Selector="ListBox.entries.active ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource CursorBackground}" />
         </Style>
+        <!-- the keys of the bottom area's buttons and of the viewer's and editor's key bars, e.g. "F5" -->
+        <Style Selector="TextBlock.panelKey, TextBlock.key">
+            <Setter Property="Foreground" Value="{DynamicResource PanelKeyForeground}" />
+            <Setter Property="Background" Value="{DynamicResource PanelKeyBackground}" />
+        </Style>
         <Style Selector="TabControl.dialogTabs /template/ ContentPresenter#PART_SelectedContentHost">
             <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAltHighBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />

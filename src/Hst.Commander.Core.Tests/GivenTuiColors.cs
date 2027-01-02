@@ -259,6 +259,23 @@ public class GivenTuiColors : IDisposable
         Assert.Equal(1, selector.Frame.Height);
     }
 
+    [Fact]
+    public void When_KeyColorIsGrayWith16Colors_Then_AnotherHighlightColorIsUsed()
+    {
+        // arrange, pink keys that are gray with 16 colors
+        var colors = Themes.Find("shadesofpurple-dark").TuiColors;
+
+        // act
+        var trueColor = TuiPalette.From(colors, TuiColorMode.TrueColor).ButtonKey;
+        var colors16 = TuiPalette.From(colors, TuiColorMode.Colors16);
+
+        // assert
+        Assert.Equal(TuiColors.Parse(colors.KeyForeground, TuiColorMode.TrueColor), trueColor.Foreground);
+        var key = colors16.ButtonKey.Foreground;
+        Assert.NotEqual(colors16.ButtonTitle.Foreground, key);
+        Assert.False(key.R == key.G && key.G == key.B);
+    }
+
     private static IEnumerable<View> Descendants(View view) =>
         view.SubViews.SelectMany(child => new[] { child }.Concat(Descendants(child)));
 

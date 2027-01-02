@@ -217,6 +217,9 @@ public sealed class JsonTheme : ITheme
             }
         }
 
+        // the keys of the function key bar stand out from the labels in the color of the column headers (accent)
+        colors.TryAdd("key-foreground", ThemeColor.Highlight(colors["header"],
+            colors.GetValueOrDefault("key-background") ?? colors["button-background"]));
         return colors;
     }
 
@@ -352,6 +355,25 @@ public static class ThemeColor
         return best != null && ContrastRatio(background, best) >= 4.5
             ? best
             : new[] { "#000000", "#FFFFFF" }.MaxBy(candidate => ContrastRatio(background, candidate))!;
+    }
+
+    /// <summary>
+    ///     A color with just enough black or white mixed in to have a contrast ratio of 3 (WCAG AA for large text) to a
+    ///     background, so it's readable and keeps as much of its hue as possible.
+    /// </summary>
+    public static string Highlight(string color, string background)
+    {
+        var target = new[] { "#000000", "#FFFFFF" }.MaxBy(candidate => ContrastRatio(background, candidate))!;
+        for (var step = 0; step < 10; step++)
+        {
+            var mixed = Mix(target, color, step / 10.0);
+            if (ContrastRatio(background, mixed) >= 3)
+            {
+                return mixed;
+            }
+        }
+
+        return target;
     }
 
     /// <summary>WCAG contrast ratio of two colors, 1 to 21.</summary>
