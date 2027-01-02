@@ -5,7 +5,8 @@ namespace Hst.Commander.Gui;
 
 /// <summary>
 ///     Modal dialog editing a bookmark (F4 or Edit in the bookmark list): its description and path, and for a bookmark of
-///     a volume provider asking for a location (e.g. SMB or FTP/SFTP), the location, user name and stored password.
+///     a volume provider asking for a location (e.g. SMB or FTP/SFTP), the location, user name, private key file
+///     (when it supports one) and stored password.
 ///     Changing the location changes the path along with it until the path is edited. Invalid input is shown below the
 ///     fields and keeps the dialog open. The dialog returns the changes on OK or null on cancel.
 /// </summary>
@@ -36,6 +37,10 @@ public partial class EditBookmarkDialog : Window
         LocationLabel.IsVisible = LocationTextBox.IsVisible = hasLocation;
         UserNameLabel.IsVisible = UserNameTextBox.IsVisible = hasLocation;
         PasswordLabel.IsVisible = PasswordTextBox.IsVisible = StorePasswordCheckBox.IsVisible = hasLocation;
+        var supportsPrivateKey = BookmarkOpener.SupportsPrivateKey(bookmark);
+        PrivateKeyLabel.IsVisible = PrivateKeyPanel.IsVisible = supportsPrivateKey;
+        PrivateKeyTextBox.Text = bookmark.PrivateKeyFile ?? string.Empty;
+        PrivateKeyPicker.Attach(this, PrivateKeyButton, PrivateKeyTextBox);
         LocationTextBox.Text = bookmark.Location ?? string.Empty;
         UserNameTextBox.Text = bookmark.UserName ?? string.Empty;
         PasswordTextBox.PlaceholderText = bookmark.HasPassword ? "Empty keeps the stored password" : "Not stored";
@@ -48,7 +53,10 @@ public partial class EditBookmarkDialog : Window
             var changes = new BookmarkChanges(DescriptionTextBox.Text ?? string.Empty,
                 hasLocation ? LocationTextBox.Text : null, PathTextBox.Text ?? string.Empty,
                 hasLocation ? UserNameTextBox.Text : null, hasLocation ? PasswordTextBox.Text : null,
-                hasLocation && StorePasswordCheckBox.IsChecked == true);
+                hasLocation && StorePasswordCheckBox.IsChecked == true)
+            {
+                PrivateKeyFile = supportsPrivateKey ? PrivateKeyTextBox.Text ?? string.Empty : null
+            };
             if (changes.GetError(bookmark) is { } error)
             {
                 ErrorText.Text = error;

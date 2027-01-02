@@ -37,7 +37,14 @@ public interface IConnectionVolumeProvider : ILocationVolumeProvider
 /// <param name="Name">Name of the protocol in <see cref="ConnectionDetails.Protocol" />, e.g. "SFTP".</param>
 /// <param name="Label">Label shown to the user, e.g. "SFTP (SSH)".</param>
 /// <param name="DefaultPort">Port used when none is entered, e.g. 22.</param>
-public sealed record ConnectionProtocol(string Name, string Label, int DefaultPort);
+public sealed record ConnectionProtocol(string Name, string Label, int DefaultPort)
+{
+    /// <summary>
+    /// True when the user can log in with a private key file (<see cref="VolumeCredentials.PrivateKeyFile" />), which the
+    /// dialogs then ask for (plugin API 1.10).
+    /// </summary>
+    public bool SupportsPrivateKey { get; init; }
+}
 
 /// <summary>
 /// Connection details entered in the connection dialog of an <see cref="IConnectionVolumeProvider" />.

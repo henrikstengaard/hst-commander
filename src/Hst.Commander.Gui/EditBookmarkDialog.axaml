@@ -8,7 +8,7 @@
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
     <StackPanel Margin="16" Spacing="8">
-        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
               ColumnSpacing="12" RowSpacing="8">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="Volume:" VerticalAlignment="Center" />
             <TextBlock x:Name="VolumeText" Grid.Row="0" Grid.Column="1" Opacity="0.7" VerticalAlignment="Center" />
@@ -22,10 +22,16 @@
             <TextBlock x:Name="UserNameLabel" Grid.Row="4" Grid.Column="0" Text="User name:"
                        VerticalAlignment="Center" />
             <TextBox x:Name="UserNameTextBox" Grid.Row="4" Grid.Column="1" />
-            <TextBlock x:Name="PasswordLabel" Grid.Row="5" Grid.Column="0" Text="Password:"
+            <TextBlock x:Name="PrivateKeyLabel" Grid.Row="5" Grid.Column="0" Text="Private key:"
                        VerticalAlignment="Center" />
-            <TextBox x:Name="PasswordTextBox" Grid.Row="5" Grid.Column="1" PasswordChar="●" />
-            <CheckBox x:Name="StorePasswordCheckBox" Grid.Row="6" Grid.Column="1" />
+            <Grid x:Name="PrivateKeyPanel" Grid.Row="5" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="PrivateKeyTextBox" Grid.Column="0" PlaceholderText="None" />
+                <Button x:Name="PrivateKeyButton" Grid.Column="1" Content="_Browse..." />
+            </Grid>
+            <TextBlock x:Name="PasswordLabel" Grid.Row="6" Grid.Column="0" Text="Password:"
+                       VerticalAlignment="Center" />
+            <TextBox x:Name="PasswordTextBox" Grid.Row="6" Grid.Column="1" PasswordChar="●" />
+            <CheckBox x:Name="StorePasswordCheckBox" Grid.Row="7" Grid.Column="1" />
         </Grid>
         <TextBlock x:Name="ErrorText" TextWrapping="Wrap" IsVisible="False" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">

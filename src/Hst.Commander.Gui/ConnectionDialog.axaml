@@ -21,8 +21,14 @@
             <TextBox x:Name="PathTextBox" Grid.Row="2" Grid.Column="1" PlaceholderText="Home directory" />
             <TextBlock Grid.Row="3" Grid.Column="0" Text="User name:" VerticalAlignment="Center" />
             <TextBox x:Name="UserNameTextBox" Grid.Row="3" Grid.Column="1" />
-            <TextBlock Grid.Row="4" Grid.Column="0" Text="Password:" VerticalAlignment="Center" />
-            <TextBox x:Name="PasswordTextBox" Grid.Row="4" Grid.Column="1" PasswordChar="●" />
+            <TextBlock x:Name="PrivateKeyLabel" Grid.Row="4" Grid.Column="0" Text="Private key:"
+                       VerticalAlignment="Center" />
+            <Grid x:Name="PrivateKeyPanel" Grid.Row="4" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="PrivateKeyTextBox" Grid.Column="0" PlaceholderText="None" />
+                <Button x:Name="PrivateKeyButton" Grid.Column="1" Content="_Browse..." />
+            </Grid>
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="Password:" VerticalAlignment="Center" />
+            <TextBox x:Name="PasswordTextBox" Grid.Row="5" Grid.Column="1" PasswordChar="●" />
         </Grid>
         <TextBlock x:Name="ErrorText" TextWrapping="Wrap" IsVisible="False" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">

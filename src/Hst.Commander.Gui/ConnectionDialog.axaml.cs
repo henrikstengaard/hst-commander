@@ -7,7 +7,8 @@ namespace Hst.Commander.Gui;
 /// <summary>
 ///     Modal dialog asking for the connection details and credentials of a volume provider chosen with Alt+F1/Alt+F2
 ///     that needs them (<see cref="IConnectionVolumeProvider" />, e.g. FTP/SFTP): the protocol, host, port (empty for the
-///     protocol's default port, shown as placeholder text), path (empty for the home directory), user name and password.
+///     protocol's default port, shown as placeholder text), path (empty for the home directory), user name and password,
+///     and for a protocol supporting it a private key file, whose passphrase is then the password.
 ///     Shows the last connection details and user name entered. Invalid input is shown below the fields and keeps the
 ///     dialog open. The dialog returns the <see cref="ConnectionRequest" /> on OK or null on cancel.
 /// </summary>
@@ -40,8 +41,19 @@ public partial class ConnectionDialog : Window
         void UpdateDefaultPort() =>
             PortTextBox.PlaceholderText = VolumeConnector.GetDefaultPortText(volumeProvider, SelectedProtocol());
 
-        ProtocolComboBox.SelectionChanged += (_, _) => UpdateDefaultPort();
+        void UpdatePrivateKey() => PrivateKeyLabel.IsEnabled = PrivateKeyPanel.IsEnabled =
+            VolumeConnector.SupportsPrivateKey(volumeProvider, SelectedProtocol());
+
+        PrivateKeyTextBox.Text = VolumeConnector.GetLastPrivateKeyFile(volumeProvider);
+        PrivateKeyPicker.Attach(this, PrivateKeyButton, PrivateKeyTextBox);
+        PrivateKeyPicker.ShowPasswordHint(PrivateKeyTextBox, PrivateKeyPanel, PasswordTextBox);
+        ProtocolComboBox.SelectionChanged += (_, _) =>
+        {
+            UpdateDefaultPort();
+            UpdatePrivateKey();
+        };
         UpdateDefaultPort();
+        UpdatePrivateKey();
 
         OkButton.Click += (_, _) =>
         {
@@ -50,7 +62,7 @@ public partial class ConnectionDialog : Window
                 Close(VolumeConnector.CreateConnectionRequest(volumeProvider, SelectedProtocol(),
                     HostTextBox.Text ?? string.Empty, PortTextBox.Text ?? string.Empty,
                     PathTextBox.Text ?? string.Empty, UserNameTextBox.Text ?? string.Empty,
-                    PasswordTextBox.Text ?? string.Empty));
+                    PasswordTextBox.Text ?? string.Empty, PrivateKeyTextBox.Text ?? string.Empty));
             }
             catch (IOException exception)
             {

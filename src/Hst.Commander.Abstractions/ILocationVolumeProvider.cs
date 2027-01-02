@@ -53,6 +53,13 @@ public sealed record VolumeConnection(IVolumeProvider VolumeProvider, IReadOnlyL
 /// <param name="Password">Password.</param>
 public sealed record VolumeCredentials(string UserName, string Password)
 {
+    /// <summary>
+    /// Path of the private key file to log in with, as entered by the user (e.g. "~/.ssh/id_ed25519"), null for none
+    /// (plugin API 1.10). <see cref="Password" /> is then the passphrase of an encrypted private key. Only asked for with
+    /// a <see cref="ConnectionProtocol.SupportsPrivateKey">protocol supporting private keys</see>.
+    /// </summary>
+    public string? PrivateKeyFile { get; init; }
+
     /// <summary>Doesn't show the password, e.g. in logs.</summary>
     public override string ToString() => $"VolumeCredentials {{ UserName = {UserName} }}";
 }

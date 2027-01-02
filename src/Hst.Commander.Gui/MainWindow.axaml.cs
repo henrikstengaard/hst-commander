@@ -842,7 +842,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (bookmark.UserName == null || context.ConnectedLocation?.Credentials is not { } credentials)
+        if (bookmark.UserName == null || context.ConnectedLocation?.Credentials is not { } credentials ||
+            !BookmarkStore.HasPasswordToStore(credentials))
         {
             return;
         }
