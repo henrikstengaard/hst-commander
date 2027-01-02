@@ -10,6 +10,9 @@ public sealed class MainWindow : Window
 {
     private readonly MenuBar _menuBar;
     private readonly Label? _administratorLabel;
+
+    /// <summary>State of the file operations in the background at the right of the menu bar, empty when none.</summary>
+    private readonly Label _operationsLabel;
     private readonly ButtonPanelView _bottomPanel;
     private readonly CommandLine _commandLine = new();
     private readonly Label _commandPrompt;
@@ -97,6 +100,7 @@ public sealed class MainWindow : Window
                     new("_Search...", "Ctrl+S", SearchInActivePane),
                     new("_Quick search", "Ctrl+F", QuickSearchInActivePane),
                     new("Command _line", "Ctrl+T", FocusCommandLine),
+                    new("File _operations...", "Ctrl+K", ShowOperations),
                     new("Command _palette...", "Ctrl+Z", ShowCommandPalette)
                 }),
                 new MenuBarItem("_Help", new MenuItem[]
@@ -140,6 +144,14 @@ public sealed class MainWindow : Window
             Add(_administratorLabel);
         }
 
+        _operationsLabel = new Label { Y = 0, Visible = false };
+        _operationsLabel.Activating += (_, e) =>
+        {
+            e.Handled = true;
+            ShowOperations();
+        };
+        Add(_operationsLabel);
+
         ApplyTheme(theme);
         ApplyVolumeProviderKeys(settings.EffectiveVolumeProviderKeys);
         ApplyEnterFileAction(settings.EnterFileAction);
@@ -164,6 +176,8 @@ public sealed class MainWindow : Window
                 _ = InitializeAsync();
             }
         }), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        _operationsTimer = new Timer(_ => UiThread.PostIfRunning(UpdateOperations), null,
+            TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
         IsRunningChanged += async (_, args) =>
         {
             if (!args.Value)
@@ -190,6 +204,9 @@ public sealed class MainWindow : Window
 
     /// <summary>Timer checking whether cut files were moved by another application, kept from being collected.</summary>
     private readonly Timer _cutMovedTimer;
+
+    /// <summary>Timer calling <see cref="UpdateOperations" />, kept from being collected.</summary>
+    private readonly Timer _operationsTimer;
 
     /// <summary>
     ///     Cut entries of an image pasted in another application have been deleted: the clipboard is emptied and the
@@ -295,8 +312,25 @@ public sealed class MainWindow : Window
     ///     Confirms quitting when the window is stopped by F10, Ctrl+Q, File > Quit or Esc;
     ///     stopping it for a terminal action isn't quitting. Esc in the confirm dialog answers no.
     /// </summary>
-    private bool ConfirmClosing() => _pendingTerminalAction != null || _restarting ||
-                                     TuiMessageBox.Query("Quit", AppInfo.Current.QuitQuestion, "_Yes", "_No") == 0;
+    private bool ConfirmClosing()
+    {
+        if (_pendingTerminalAction != null || _restarting)
+        {
+            return true;
+        }
+
+        var question = FileOperationQueue.Default.QuitWarning is { } warning
+            ? $"{warning}\n\n{AppInfo.Current.QuitQuestion}"
+            : AppInfo.Current.QuitQuestion;
+        if (TuiMessageBox.Query("Quit", question, "_Yes", "_No") != 0)
+        {
+            return false;
+        }
+
+        // the operations don't need the UI thread to stop
+        FileOperationQueue.Default.CloseAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        return true;
+    }
 
     /// <summary>Stops the window, so the action is done in the terminal while the TUI is shut down.</summary>
     private void RequestTerminalAction(TerminalAction action)
@@ -407,6 +441,8 @@ public sealed class MainWindow : Window
         {
             _administratorLabel.SetScheme(_palette.AdministratorColorScheme);
         }
+
+        _operationsLabel.SetScheme(_palette.MenuColorScheme);
 
         _bottomPanel.KeyAttribute = _palette.ButtonKey;
         _bottomPanel.TitleAttribute = _palette.ButtonTitle;
@@ -694,6 +730,9 @@ public sealed class MainWindow : Window
                 break;
             case CommanderActions.Home:
                 GoHomeInActivePane();
+                break;
+            case CommanderActions.Operations:
+                ShowOperations();
                 break;
             case CommanderActions.CommandLine:
                 FocusCommandLine();
@@ -1028,6 +1067,11 @@ public sealed class MainWindow : Window
             {
                 key.Handled = true;
                 AddBookmark(pane);
+            }
+            else if (key == Key.K.WithCtrl)
+            {
+                key.Handled = true;
+                ShowOperations();
             }
             else if (key == Key.S.WithCtrl)
             {
@@ -1961,6 +2005,12 @@ public sealed class MainWindow : Window
     /// </summary>
     private bool StartAsAdministratorAndQuit(StartupOptions options)
     {
+        if (FileOperationQueue.Default.IsActive)
+        {
+            ErrorBox.ShowNotice(FileOperationQueue.RestartMessage);
+            return false;
+        }
+
         if (!Elevation.CanRestartWithoutTerminal)
         {
             RequestTerminalAction(new TerminalAction.RestartAsRoot(options));
@@ -2111,7 +2161,7 @@ public sealed class MainWindow : Window
             {
                 if (creator is IContentVolumeCreator contentCreator)
                 {
-                    await CreateContentVolumeAsync(pane, contentCreator, input);
+                    CreateContentVolume(pane, contentCreator, input);
                 }
                 else
                 {
@@ -2141,19 +2191,20 @@ public sealed class MainWindow : Window
     ///     Creates a volume filled with the marked entries, or all entries, of a pane in the background, showing the
     ///     progress while creating.
     /// </summary>
-    private async Task CreateContentVolumeAsync(Pane pane, IContentVolumeCreator creator, VolumeCreatorInput input)
+    private void CreateContentVolume(Pane pane, IContentVolumeCreator creator, VolumeCreatorInput input)
     {
         var entries = pane.NavigationContext.GetVolumeCreatorEntries();
-        var progressDialog = new CopyProgressDialog(_palette, "Create");
-        var progress = new UiProgress<CopyProgress>(value => UiThread.Post(() => progressDialog.Update(value)));
-        var cancellationToken = progressDialog.CancellationToken;
-        var createTask = Task.Run(() => pane.NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values,
-            entries, progress, cancellationToken));
-        _ = createTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
-        TuiApp.App.Run(progressDialog);
-        progressDialog.Dispose();
+        // in the dialog only, as it reads the entries with the pane's context
+        var operation = new FileOperation("Create", $"Create '{input.FileName}'", (progress, _, _, cancellationToken) =>
+            pane.NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values, entries, progress,
+                cancellationToken)) { CanRunInBackground = false };
+        _ = operation.RunAsync();
+        ShowProgress(operation);
+        if (operation.Exception is { } exception)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(exception);
+        }
 
-        await createTask;
         pane.NavigationContext.ClearMarks();
     }
 
@@ -2185,37 +2236,17 @@ public sealed class MainWindow : Window
             return;
         }
 
-        // copy in the background and update the dialog on the UI thread; it closes when the copy has stopped
-        var progressDialog = new CopyProgressDialog(_palette);
-        var progress = new UiProgress<CopyProgress>(value => UiThread.Post(() => progressDialog.Update(value)));
-        var cancellationToken = progressDialog.CancellationToken;
-        var errorHandler = new CopyErrorHandler(AskCopyErrorAsync);
-        var copyTask = Task.Run(() => pane.NavigationContext.CopyAsync(entries, otherPane.NavigationContext,
-            request.Destination, request.Filter, progress, ConfirmOverwriteAsync, errorHandler,
-            cancellationToken));
-        _ = copyTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
-        TuiApp.App.Run(progressDialog);
-        progressDialog.Dispose();
+        var operation = FileOperationQueue.Create(false, entries, pane.NavigationContext, otherPane.NavigationContext,
+            request.Destination, request.Filter);
+        RunOperation(operation, request.IsQueued);
 
-        try
+        // the marks are kept when errors were skipped, so the entries can be copied again; in the background the list
+        // of operations runs it again
+        if (!operation.IsFinished || operation.IsSuccessful)
         {
-            await copyTask;
-
-            // the marks are kept when errors were skipped, so the entries can be copied again
-            if (errorHandler.SkippedErrors.Count == 0)
-            {
-                pane.NavigationContext.ClearMarks();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception exception)
-        {
-            ErrorBox.Show(exception);
+            pane.NavigationContext.ClearMarks();
         }
 
-        ShowSkippedErrors(errorHandler);
         await InitializePaneAsync(pane);
         await InitializePaneAsync(otherPane);
         pane.TableView.SetFocus();
@@ -2271,37 +2302,17 @@ public sealed class MainWindow : Window
             return;
         }
 
-        // move in the background and update the dialog on the UI thread; it closes when the move has stopped
-        var progressDialog = new CopyProgressDialog(_palette, "Move");
-        var progress = new UiProgress<CopyProgress>(value => UiThread.Post(() => progressDialog.Update(value)));
-        var cancellationToken = progressDialog.CancellationToken;
-        var errorHandler = new CopyErrorHandler(AskCopyErrorAsync);
-        var moveTask = Task.Run(() => pane.NavigationContext.MoveAsync(entries, otherPane.NavigationContext,
-            request.Destination, request.Filter, progress, ConfirmOverwriteAsync, errorHandler,
-            cancellationToken));
-        _ = moveTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
-        TuiApp.App.Run(progressDialog);
-        progressDialog.Dispose();
+        var operation = FileOperationQueue.Create(true, entries, pane.NavigationContext, otherPane.NavigationContext,
+            request.Destination, request.Filter);
+        RunOperation(operation, request.IsQueued);
 
-        try
+        // the marks are kept when errors were skipped, so the entries can be moved again; in the background the list
+        // of operations runs it again
+        if (!operation.IsFinished || operation.IsSuccessful)
         {
-            await moveTask;
-
-            // the marks are kept when errors were skipped, so the entries can be moved again
-            if (errorHandler.SkippedErrors.Count == 0)
-            {
-                pane.NavigationContext.ClearMarks();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception exception)
-        {
-            ErrorBox.Show(exception);
+            pane.NavigationContext.ClearMarks();
         }
 
-        ShowSkippedErrors(errorHandler);
         await InitializePaneAsync(pane);
         await InitializePaneAsync(otherPane);
         pane.TableView.SetFocus();
@@ -2499,45 +2510,20 @@ public sealed class MainWindow : Window
             return;
         }
 
-        using (source)
+        var operation = FileOperationQueue.Create(source, pane.NavigationContext);
+        RunOperation(operation, false);
+        // also when sent to the background, as the entries are being moved
+        if (source.IsMove && (!operation.IsFinished || operation.State == FileOperationState.Completed))
         {
-            // paste in the background and update the dialog on the UI thread; it closes when pasting has stopped
-            var progressDialog = new CopyProgressDialog(_palette, source.Title);
-            var progress =
-                new UiProgress<CopyProgress>(value => UiThread.Post(() => progressDialog.Update(value)));
-            var cancellationToken = progressDialog.CancellationToken;
-            var errorHandler = new CopyErrorHandler(AskCopyErrorAsync);
-            var pasteTask = Task.Run(() => source.PasteAsync(pane.NavigationContext, progress,
-                ConfirmOverwriteAsync, errorHandler, cancellationToken));
-            _ = pasteTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
-            TuiApp.App.Run(progressDialog);
-            progressDialog.Dispose();
-
-            try
+            if (!source.IsFromHost)
             {
-                await pasteTask;
-                if (source.IsMove)
-                {
-                    if (!source.IsFromHost)
-                    {
-                        EntryClipboard.Clear();
-                    }
-
-                    if (OperatingSystem.IsWindows())
-                    {
-                        WindowsFileClipboard.Clear();
-                    }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception exception)
-            {
-                ErrorBox.Show(exception);
+                EntryClipboard.Clear();
             }
 
-            ShowSkippedErrors(errorHandler);
+            if (OperatingSystem.IsWindows())
+            {
+                WindowsFileClipboard.Clear();
+            }
         }
 
         await InitializePaneAsync(pane);
@@ -2574,6 +2560,7 @@ public sealed class MainWindow : Window
 
     private async Task RunNavigationAsync(Pane pane, Func<Task> action)
     {
+        pane.Listings++;
         try
         {
             await action();
@@ -2587,10 +2574,15 @@ public sealed class MainWindow : Window
         {
             ErrorBox.Show(exception);
         }
+        finally
+        {
+            pane.Listings--;
+        }
     }
 
     private static async Task InitializePaneAsync(Pane pane)
     {
+        pane.Listings++;
         try
         {
             await RefreshPaneAsync(pane);
@@ -2598,6 +2590,10 @@ public sealed class MainWindow : Window
         catch (Exception exception)
         {
             ErrorBox.Show(exception);
+        }
+        finally
+        {
+            pane.Listings--;
         }
     }
 
@@ -3074,59 +3070,86 @@ public sealed class MainWindow : Window
         TuiPalette.CreateScheme(normal, focus, hotNormal, hotFocus, hotNormal ?? normal);
 
     /// <summary>
-    ///     Asks on the UI thread whether to overwrite an existing file, called from the copy running in the background.
-    ///     Esc answers no.
+    ///     Runs a file operation with the progress dialog until it's done or sent to the background, or queues it. A
+    ///     result not seen in the list of operations is shown: the error, and the errors skipped (already logged), also
+    ///     when it was cancelled afterwards.
     /// </summary>
-    private static Task<OverwriteAnswer> ConfirmOverwriteAsync(OverwriteRequest request, CancellationToken _) =>
-        AskAsync(() => TuiMessageBox.Query("Overwrite", request.Message, "_Yes", "_No", "_All") switch
-        {
-            0 => OverwriteAnswer.Yes,
-            2 => OverwriteAnswer.All,
-            _ => OverwriteAnswer.No
-        });
-
-    /// <summary>
-    ///     Asks on the UI thread whether to retry or skip an error, called from the copy running in the background. Esc
-    ///     cancels the copy.
-    /// </summary>
-    private static Task<CopyErrorAnswer> AskCopyErrorAsync(CopyErrorRequest request, CancellationToken _) =>
-        AskAsync(() => TuiMessageBox.ErrorQuery("Error", request.Message, "_Retry", "_Skip", "Skip _all", "_Cancel")
-            switch
-            {
-                0 => CopyErrorAnswer.Retry,
-                1 => CopyErrorAnswer.Skip,
-                2 => CopyErrorAnswer.SkipAll,
-                _ => CopyErrorAnswer.Cancel
-            });
-
-    /// <summary>
-    ///     Shows the errors skipped while copying or moving, also when it was cancelled afterwards. They are already
-    ///     logged.
-    /// </summary>
-    private static void ShowSkippedErrors(CopyErrorHandler errorHandler)
+    private void RunOperation(FileOperation operation, bool isQueued)
     {
-        if (errorHandler.Summary is { } summary)
+        if (isQueued)
+        {
+            FileOperationQueue.Default.Enqueue(operation);
+            return;
+        }
+
+        FileOperationQueue.Default.Start(operation);
+        ShowProgress(operation);
+        if (!operation.IsFinished)
+        {
+            return;
+        }
+
+        FileOperationQueue.Default.Remove(operation);
+        if (operation is { State: FileOperationState.Failed, Exception: { } exception })
+        {
+            ErrorBox.Show(exception);
+        }
+
+        if (operation.SkippedErrors is { } summary)
         {
             ErrorBox.ShowNotice(summary);
         }
     }
 
-    /// <summary>Runs a message box on the UI thread and returns its answer to the thread asking.</summary>
-    private static Task<T> AskAsync<T>(Func<T> ask)
+    private void ShowProgress(FileOperation operation)
     {
-        var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        UiThread.Post(() =>
+        using var dialog = new CopyProgressDialog(operation, _palette);
+        TuiApp.App.Run(dialog);
+    }
+
+    /// <summary>Shows the file operations running in the background and waiting (Ctrl+K).</summary>
+    private void ShowOperations()
+    {
+        using (var dialog = new OperationsDialog(_palette))
         {
-            try
+            TuiApp.App.Run(dialog);
+        }
+
+        _activePane.TableView.SetFocus();
+        UpdateOperations();
+    }
+
+    /// <summary>
+    ///     Shows the state of the file operations in the menu bar, and lists the panes showing the directories of those
+    ///     done in the background again, when no dialog is shown and the panes aren't being listed.
+    /// </summary>
+    private async void UpdateOperations()
+    {
+        var queue = FileOperationQueue.Default;
+        var status = queue.StatusText is { } text ? $" {text} " : string.Empty;
+        if (_operationsLabel.Text != status)
+        {
+            _operationsLabel.Text = status;
+            _operationsLabel.Visible = status.Length > 0;
+            _operationsLabel.X = Pos.AnchorEnd(status.Length + (_administratorLabel?.Text.Length ?? 0));
+            _menuBar.Width = Dim.Fill(status.Length + (_administratorLabel?.Text.Length ?? 0));
+            SetNeedsDraw();
+        }
+
+        if (TuiApp.App.TopRunnableView != this || _leftPane.Listings > 0 || _rightPane.Listings > 0)
+        {
+            return;
+        }
+
+        var paths = queue.TakeChangedPaths();
+        foreach (var pane in new[] { _leftPane, _rightPane })
+        {
+            if (FileOperationQueue.IsShown(paths, pane.NavigationContext))
             {
-                answer.SetResult(ask());
+                pane.NavigationContext.KeepSelected(GetCurrentEntry(pane));
+                await InitializePaneAsync(pane);
             }
-            catch (Exception exception)
-            {
-                answer.SetException(exception);
-            }
-        });
-        return answer.Task;
+        }
     }
 
     /// <summary>Progress calling the handler on the reporting thread; the handler invokes the UI thread.</summary>
@@ -3152,6 +3175,10 @@ public sealed class MainWindow : Window
         public bool IsLeft { get; } = isLeft;
 
         public NavigationContext NavigationContext { get; } = navigationContext;
+
+        /// <summary>Number of location changes and listings running, so the pane isn't listed again meanwhile.</summary>
+        public int Listings { get; set; }
+
         public View View { get; } = view;
         public PathPanelView PathPanel { get; } = pathPanel;
         public EntryTableView TableView { get; } = tableView;

@@ -1,0 +1,32 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Hst.Commander.Gui.OperationsDialog"
+        Title="File operations"
+        Width="760"
+        Height="360"
+        MinWidth="620"
+        MinHeight="240"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="ShowButton" Content="_Show" MinWidth="80" HorizontalContentAlignment="Center"
+                        IsDefault="True" ToolTip.Tip="Show the progress, question or result of the operation" />
+                <Button x:Name="PauseButton" Content="_Pause" MinWidth="80" HorizontalContentAlignment="Center" />
+                <Button x:Name="StopButton" Content="S_top" MinWidth="80" HorizontalContentAlignment="Center" />
+                <Button x:Name="RetryButton" Content="_Retry" MinWidth="80" HorizontalContentAlignment="Center"
+                        ToolTip.Tip="Run an operation again that failed, was stopped or skipped errors" />
+                <Button x:Name="ClearButton" Content="C_lear" MinWidth="80" HorizontalContentAlignment="Center"
+                        ToolTip.Tip="Remove the operations that are done or stopped from the list" />
+            </StackPanel>
+            <Button x:Name="CloseButton" Content="Close" MinWidth="80" HorizontalAlignment="Right"
+                    HorizontalContentAlignment="Center" IsCancel="True" />
+        </DockPanel>
+        <Panel>
+            <ListBox x:Name="OperationsList" />
+            <TextBlock x:Name="EmptyText" Text="There are no file operations" HorizontalAlignment="Center"
+                       VerticalAlignment="Center" Opacity="0.7" />
+        </Panel>
+    </DockPanel>
+</Window>

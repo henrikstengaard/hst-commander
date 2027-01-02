@@ -15,6 +15,9 @@
                 <TextBlock x:Name="AdministratorText" Foreground="{DynamicResource AdministratorForeground}"
                            FontWeight="Bold" />
             </Border>
+            <!-- the file operations in the background, opening their dialog -->
+            <Button x:Name="OperationsButton" DockPanel.Dock="Right" IsVisible="False" Focusable="False" Margin="4,2"
+                    Padding="8,2" VerticalAlignment="Center" ToolTip.Tip="File operations (Ctrl+K)" />
             <Menu>
                 <MenuItem Header="_File">
                     <MenuItem x:Name="ViewMenuItem" Header="Vie_w..." InputGesture="F3" />
@@ -55,6 +58,7 @@
                     <MenuItem x:Name="SearchMenuItem" Header="_Search..." InputGesture="Ctrl+S" />
                     <MenuItem x:Name="QuickSearchMenuItem" Header="_Quick search" InputGesture="Ctrl+F" />
                     <MenuItem x:Name="CommandLineMenuItem" Header="Command _line" InputGesture="Ctrl+T" />
+                    <MenuItem x:Name="OperationsMenuItem" Header="File _operations..." InputGesture="Ctrl+K" />
                     <MenuItem x:Name="CommandPaletteMenuItem" Header="Command _palette..." InputGesture="Ctrl+Z" />
                 </MenuItem>
                 <!-- the navigation modes of the active pane, added by the code-behind -->

@@ -33,4 +33,12 @@ public partial class ErrorDialog : Window
     ///     location doesn't support (e.g. making a directory in an archive) or a missing setting.
     /// </summary>
     public static ErrorDialog Notice(string message) => new(message, null, false);
+
+    /// <summary>Dialog of a message that isn't about an error, without the error icon and not logged.</summary>
+    public static ErrorDialog Information(string title, string message)
+    {
+        var dialog = new ErrorDialog(message, null, false) { Title = title };
+        dialog.ErrorIcon.IsVisible = false;
+        return dialog;
+    }
 }

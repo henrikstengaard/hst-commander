@@ -28,6 +28,10 @@ public sealed class NavigationContext : IDisposable
     private readonly SemaphoreSlim _iconLocationLock = new(1, 1);
     private Task<VolumeLocation>? _iconLocation;
     private string? _newEntryName;
+
+    /// <summary>True for a context made by <see cref="CaptureLocation" />, whose volumes can't be read.</summary>
+    private bool _isCaptured;
+
     private bool _selectFirstEntry;
 
     /// <summary>Connection the volume provider was connected with, see <see cref="ConnectedLocation" />.</summary>
@@ -272,6 +276,36 @@ public sealed class NavigationContext : IDisposable
             context.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    ///     Context describing the current location with the same providers and settings, for a file operation that may
+    ///     run after this context has changed location (see <see cref="FileOperationQueue" />). Nothing is opened, so an
+    ///     operation waiting doesn't keep a connection or an image open: only <see cref="OpenLocationAsync" /> and the
+    ///     operations using it (copying and moving) can be used, which open the location when they run. It needn't be
+    ///     disposed.
+    /// </summary>
+    internal NavigationContext CaptureLocation()
+    {
+        var context = CreateChildContext(LocalPath ?? string.Empty);
+        context._isCaptured = true;
+        context._volumeProvider = _volumeProvider;
+        if (_rootVolume is not LocalVolume)
+        {
+            context._rootVolume = new CapturedVolume(_rootVolume.Name, _rootVolume.CurrentPathComponents.ToList());
+            context._nestedVolume = new NestedVolume(context._rootVolume);
+        }
+
+        foreach (var image in _images.Reverse())
+        {
+            var volume = new CapturedVolume(image.Volume.Name, image.Volume.CurrentPathComponents.ToList());
+            context._nestedVolume.PushVolume(
+                new EntryVolumeProvider(new Entry(image.Name, EntryType.Item), volume));
+            context._images.Push(new OpenedImage(image.FileVolumeProvider, image.Name, image.ParentPathComponents,
+                volume, null, image.SharedId, image.IsWritable));
+        }
+
+        return context;
     }
 
     /// <summary>
@@ -1346,6 +1380,12 @@ public sealed class NavigationContext : IDisposable
 
         return -1;
     }
+
+    /// <summary>
+    ///     Selects an entry by name when the entries are listed again in the same location, as its index may change, e.g.
+    ///     when a background operation has added entries before it.
+    /// </summary>
+    public void KeepSelected(IEntry? entry) => _newEntryName = entry?.Name;
 
     /// <summary>
     ///     Index of the entry to select after listing entries. When the location changed since
@@ -3265,7 +3305,9 @@ public sealed class NavigationContext : IDisposable
             throw new NotSupportedException(message);
         }
 
-        if (await GetRenameNameAsync(entries, destinationContext, destinationPath, cancellationToken) is { } newName)
+        // the front-ends rename before making a file operation, which has a captured location
+        if (!_isCaptured &&
+            await GetRenameNameAsync(entries, destinationContext, destinationPath, cancellationToken) is { } newName)
         {
             await RenameAsync(entries.First(), newName, cancellationToken);
             return;
@@ -3277,6 +3319,14 @@ public sealed class NavigationContext : IDisposable
         using (destination)
         {
             ThrowIfCopyingOntoItself(source.Path, entries, destination.Path, targetName, "move");
+            if (FileOperation.Current is { IsRetry: true })
+            {
+                // those moved before it failed or was stopped are gone
+                var names = await source.Volume.ListEntries(cancellationToken).Select(entry => entry.Name)
+                    .ToHashSetAsync(cancellationToken: cancellationToken);
+                entries = entries.Where(entry => names.Contains(entry.Name)).ToList();
+            }
+
             var operationProgress = CreateOperationProgress(progress);
             await RunCommittingAsync([destination, source], operationProgress?.DiskWrite, async () =>
             {
@@ -3326,6 +3376,7 @@ public sealed class NavigationContext : IDisposable
         {
             foreach (var entry in entries)
             {
+                await FileOperation.WaitWhilePausedAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (entry.Type == EntryType.Item && sourceMetadata.IsMetadataFile(entry.Name))
                 {

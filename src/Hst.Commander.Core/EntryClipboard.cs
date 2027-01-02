@@ -94,13 +94,18 @@ public sealed class EntryClipboard : IDisposable
         {
             // pasting cut entries moves them away, which isn't another application moving them (CheckCutMoved)
             Interlocked.Increment(ref clipboard._pasteCount);
+            // captured, as something else may be put on the clipboard while pasting in the background
+            var context = clipboard.Context.CaptureLocation();
             return new PasteSource(clipboard.Entries, clipboard.IsCut, false,
                 (destination, progress, confirmOverwrite, errorHandler, token) => clipboard.IsCut
-                    ? clipboard.Context.MoveAsync(clipboard.Entries, destination, destination.CurrentPath,
+                    ? context.MoveAsync(clipboard.Entries, destination, destination.CurrentPath,
                         EntryFilter.All, progress, confirmOverwrite, errorHandler, token)
-                    : clipboard.Context.CopyAsync(clipboard.Entries, destination, destination.CurrentPath,
+                    : context.CopyAsync(clipboard.Entries, destination, destination.CurrentPath,
                         EntryFilter.All, progress, confirmOverwrite, errorHandler, token),
-                new PasteEnd(() => Interlocked.Decrement(ref clipboard._pasteCount)));
+                new PasteEnd(() => Interlocked.Decrement(ref clipboard._pasteCount)))
+            {
+                Paths = [context.CurrentPath]
+            };
         }
 
         if (hostFiles is not { Count: > 0 })
@@ -114,7 +119,10 @@ public sealed class EntryClipboard : IDisposable
                 ? dropped.MoveAsync(destination, destination.CurrentPath, EntryFilter.All, progress,
                     confirmOverwrite, errorHandler, token)
                 : dropped.CopyAsync(destination, destination.CurrentPath, EntryFilter.All, progress,
-                    confirmOverwrite, errorHandler, token), dropped);
+                    confirmOverwrite, errorHandler, token), dropped)
+        {
+            Paths = dropped.SourcePaths
+        };
     }
 
     /// <summary>
@@ -258,6 +266,9 @@ public sealed class PasteSource(
 
     /// <summary>True for files of another application, false for entries of <see cref="EntryClipboard.Current" />.</summary>
     public bool IsFromHost { get; } = isFromHost;
+
+    /// <summary>Paths of the directories the entries are in.</summary>
+    public IReadOnlyList<string> Paths { get; init; } = [];
 
     /// <summary>Title of the progress dialog, "Move" or "Copy".</summary>
     public string Title => IsMove ? "Move" : "Copy";

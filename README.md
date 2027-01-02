@@ -44,6 +44,7 @@ Hst Commander comes with two front-ends that have the same functionality:
 - Creating volumes with F9: empty, formatted or bootable Amiga disk files, exFAT file systems as sparse files, and zip and lha archives and compressed SquashFS images (.sqxz) of the marked or all entries.
 - Searching by name (wildcards or regular expressions) and contents (text, regular expressions or hex values), optionally inside images and archives, and quick search in a pane by typing.
 - Selecting entries one by one, as a group with wildcards or regular expressions, or inverting the selection, and sorting by name, size or date.
+- Copies and moves in the background, queued and paused, while the panes are used for something else.
 - Properties of files, directories, partitions and drives, with the contents counted in the background, and changing attributes, Amiga protection bits, comments and icon tooltypes.
 
 ### Viewing and editing
@@ -154,6 +155,7 @@ The keys are the same in both front-ends unless noted. The menus list them too: 
 | F10 / Ctrl+Q | Quit |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy, cut and paste entries with the clipboard (also Alt+V in the TUI, as terminals paste text with Ctrl+V) |
 | Ctrl+P / Alt+Enter | Properties |
+| Ctrl+K | File operations: show, pause, stop and retry copies and moves in the background |
 | Ctrl+Z | Command palette: search and run any menu command (in the panes) |
 | Ctrl+S | Search |
 | Ctrl+F | Quick search |

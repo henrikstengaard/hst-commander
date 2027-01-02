@@ -113,6 +113,8 @@ public partial class MainWindow : Window
         SwapPanesMenuItem.Click += async (_, _) => await SwapPanesAsync();
         SameLocationMenuItem.Click += async (_, _) => await ShowSameLocationInOtherPaneAsync();
         CommandLineMenuItem.Click += (_, _) => FocusCommandLine();
+        OperationsMenuItem.Click += async (_, _) => await ShowOperationsAsync();
+        OperationsButton.Click += async (_, _) => await ShowOperationsAsync();
         CommandPaletteMenuItem.Click += async (_, _) => await ShowCommandPaletteAsync();
         LeftPane.PathClicked += async (_, _) => await ShowLocationAsync(LeftPane);
         RightPane.PathClicked += async (_, _) => await ShowLocationAsync(RightPane);
@@ -170,10 +172,14 @@ public partial class MainWindow : Window
             }
         });
         cutMovedTimer.Start();
+        var operationsTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background,
+            async (_, _) => await UpdateOperationsAsync());
+        operationsTimer.Start();
         Closing += OnClosing;
         Closed += (_, _) =>
         {
             cutMovedTimer.Stop();
+            operationsTimer.Stop();
             // restarting as administrator, the restarted process saves the panes when it quits
             if (!_restarting)
             {
@@ -591,6 +597,10 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 await AddBookmarkAsync(_activePane);
                 break;
+            case Key.K when e.KeyModifiers == KeyModifiers.Control:
+                e.Handled = true;
+                await ShowOperationsAsync();
+                break;
             case Key.S when e.KeyModifiers == KeyModifiers.Control:
                 e.Handled = true;
                 await SearchAsync(_activePane);
@@ -662,6 +672,8 @@ public partial class MainWindow : Window
     {
         if (_quitConfirmed || e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown)
         {
+            // already stopped when quitting was confirmed; the operations don't need the UI thread to stop
+            FileOperationQueue.Default.CloseAsync(TimeSpan.FromSeconds(3)).Wait();
             return;
         }
 
@@ -677,6 +689,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        IsEnabled = false;
+        await FileOperationQueue.Default.CloseAsync(TimeSpan.FromSeconds(10));
         _quitConfirmed = true;
         Close();
     }
@@ -970,6 +984,12 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task<bool> StartAsAdministratorAndCloseAsync(StartupOptions options)
     {
+        if (FileOperationQueue.Default.IsActive)
+        {
+            await ErrorDialog.Notice(FileOperationQueue.RestartMessage).ShowDialog(this);
+            return false;
+        }
+
         try
         {
             if (!await Elevation.StartAsAdministratorAsync(options))
@@ -1418,12 +1438,14 @@ public partial class MainWindow : Window
     {
         var entries = pane.NavigationContext.GetVolumeCreatorEntries();
         pane.StopIcons();
-        var progressDialog = new CopyProgressDialog((progress, _, _, cancellationToken) =>
+        // in the dialog only, as it reads the entries with the pane's context
+        var operation = new FileOperation("Create", $"Create '{input.FileName}'", (progress, _, _, cancellationToken) =>
             pane.NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values, entries, progress,
-                cancellationToken), "Create");
-        await progressDialog.ShowDialog(this);
+                cancellationToken)) { CanRunInBackground = false };
+        _ = operation.RunAsync();
+        await new CopyProgressDialog(operation).ShowDialog(this);
 
-        switch (progressDialog.Exception)
+        switch (operation.Exception)
         {
             case null:
                 pane.NavigationContext.ClearMarks();
@@ -1432,7 +1454,7 @@ public partial class MainWindow : Window
             case OperationCanceledException:
                 return false;
             default:
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(progressDialog.Exception);
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(operation.Exception);
                 return false;
         }
     }
@@ -1506,42 +1528,83 @@ public partial class MainWindow : Window
             return;
         }
 
-        var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, errorHandler, cancellationToken) =>
-            pane.NavigationContext.CopyAsync(entries, otherPane.NavigationContext, request.Destination,
-                request.Filter, progress, confirmOverwrite, errorHandler, cancellationToken));
-        await progressDialog.ShowDialog(this);
+        var operation = FileOperationQueue.Create(false, entries, pane.NavigationContext,
+            otherPane.NavigationContext, request.Destination, request.Filter);
+        await RunOperationAsync(operation, request.IsQueued);
 
-        switch (progressDialog.Exception)
+        // the marks are kept when errors were skipped, so the entries can be copied again; in the background the list
+        // of operations runs it again
+        if (!operation.IsFinished || operation.IsSuccessful)
         {
-            case null:
-                // the marks are kept when errors were skipped, so the entries can be copied again
-                if (progressDialog.ErrorHandler.SkippedErrors.Count == 0)
-                {
-                    pane.NavigationContext.ClearMarks();
-                }
-
-                break;
-            case OperationCanceledException:
-                break;
-            default:
-                await ShowErrorAsync(progressDialog.Exception);
-                break;
+            pane.NavigationContext.ClearMarks();
         }
 
-        await ShowSkippedErrorsAsync(progressDialog);
         await RefreshPanesAsync(pane, otherPane);
         pane.FocusEntries();
     }
 
     /// <summary>
-    ///     Shows the errors skipped while copying or moving, also when it was cancelled afterwards. They are already
-    ///     logged.
+    ///     Runs a file operation with the progress dialog until it's done or sent to the background, or queues it. A
+    ///     result not seen in the list of operations is shown: the error, and the errors skipped (already logged), also
+    ///     when it was cancelled afterwards.
     /// </summary>
-    private async Task ShowSkippedErrorsAsync(CopyProgressDialog progressDialog)
+    private async Task RunOperationAsync(FileOperation operation, bool isQueued)
     {
-        if (progressDialog.ErrorHandler.Summary is { } summary)
+        if (isQueued)
+        {
+            FileOperationQueue.Default.Enqueue(operation);
+            return;
+        }
+
+        FileOperationQueue.Default.Start(operation);
+        await new CopyProgressDialog(operation).ShowDialog(this);
+        if (!operation.IsFinished)
+        {
+            return;
+        }
+
+        FileOperationQueue.Default.Remove(operation);
+        if (operation is { State: FileOperationState.Failed, Exception: { } exception })
+        {
+            await ShowErrorAsync(exception);
+        }
+
+        if (operation.SkippedErrors is { } summary)
         {
             await ErrorDialog.Notice(summary).ShowDialog(this);
+        }
+    }
+
+    /// <summary>Shows the file operations running in the background and waiting (Ctrl+K).</summary>
+    private async Task ShowOperationsAsync()
+    {
+        await new OperationsDialog().ShowDialog(this);
+        _activePane.FocusEntries();
+        await UpdateOperationsAsync();
+    }
+
+    /// <summary>
+    ///     Shows the state of the file operations in the menu bar, and lists the panes showing the directories of those
+    ///     done in the background again, when no dialog is shown and the pane isn't being listed.
+    /// </summary>
+    private async Task UpdateOperationsAsync()
+    {
+        var queue = FileOperationQueue.Default;
+        OperationsButton.Content = queue.StatusText;
+        OperationsButton.IsVisible = queue.StatusText != null;
+        if (OwnedWindows.Count > 0 || LeftPane.IsNavigating || RightPane.IsNavigating)
+        {
+            return;
+        }
+
+        var paths = queue.TakeChangedPaths();
+        foreach (var pane in new[] { LeftPane, RightPane })
+        {
+            if (FileOperationQueue.IsShown(paths, pane.NavigationContext))
+            {
+                pane.NavigationContext.KeepSelected(pane.SelectedEntry);
+                await pane.RefreshEntriesAsync();
+            }
         }
     }
 
@@ -1617,29 +1680,17 @@ public partial class MainWindow : Window
             return;
         }
 
-        var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, errorHandler, cancellationToken) =>
-            pane.NavigationContext.MoveAsync(entries, otherPane.NavigationContext, request.Destination,
-                request.Filter, progress, confirmOverwrite, errorHandler, cancellationToken), "Move");
-        await progressDialog.ShowDialog(this);
+        var operation = FileOperationQueue.Create(true, entries, pane.NavigationContext,
+            otherPane.NavigationContext, request.Destination, request.Filter);
+        await RunOperationAsync(operation, request.IsQueued);
 
-        switch (progressDialog.Exception)
+        // the marks are kept when errors were skipped, so the entries can be moved again; in the background the list
+        // of operations runs it again
+        if (!operation.IsFinished || operation.IsSuccessful)
         {
-            case null:
-                // the marks are kept when errors were skipped, so the entries can be moved again
-                if (progressDialog.ErrorHandler.SkippedErrors.Count == 0)
-                {
-                    pane.NavigationContext.ClearMarks();
-                }
-
-                break;
-            case OperationCanceledException:
-                break;
-            default:
-                await ShowErrorAsync(progressDialog.Exception);
-                break;
+            pane.NavigationContext.ClearMarks();
         }
 
-        await ShowSkippedErrorsAsync(progressDialog);
         await RefreshPanesAsync(pane, otherPane);
         pane.FocusEntries();
     }
@@ -1689,29 +1740,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        using (dropped)
+        var request = await new CopyDialog(isMove ? dropped.MoveDescription : dropped.CopyDescription, destination,
+            isMove ? "Move" : "Copy").ShowDialog<CopyDialogResult?>(this);
+        if (request == null)
         {
-            var title = isMove ? "Move" : "Copy";
-            var request = await new CopyDialog(isMove ? dropped.MoveDescription : dropped.CopyDescription,
-                destination, title).ShowDialog<CopyDialogResult?>(this);
-            if (request == null)
-            {
-                return;
-            }
-
-            var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, errorHandler, cancellationToken) => isMove
-                ? dropped.MoveAsync(targetPane.NavigationContext, request.Destination, request.Filter, progress,
-                    confirmOverwrite, errorHandler, cancellationToken)
-                : dropped.CopyAsync(targetPane.NavigationContext, request.Destination, request.Filter, progress,
-                    confirmOverwrite, errorHandler, cancellationToken), title);
-            await progressDialog.ShowDialog(this);
-            if (progressDialog.Exception is { } exception and not OperationCanceledException)
-            {
-                await ShowErrorAsync(exception);
-            }
-
-            await ShowSkippedErrorsAsync(progressDialog);
+            dropped.Dispose();
+            return;
         }
+
+        await RunOperationAsync(FileOperationQueue.Create(isMove, dropped, targetPane.NavigationContext,
+            request.Destination, request.Filter), request.IsQueued);
 
         // the other pane may show the location dropped in or the one moved from
         await RefreshPanesAsync(targetPane, otherPane);
@@ -1853,28 +1891,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        using (source)
+        var operation = FileOperationQueue.Create(source, pane.NavigationContext);
+        await RunOperationAsync(operation, false);
+        // also when sent to the background, as the entries are being moved
+        if (source.IsMove && (!operation.IsFinished || operation.State == FileOperationState.Completed))
         {
-            var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, errorHandler, cancellationToken) =>
-                source.PasteAsync(pane.NavigationContext, progress, confirmOverwrite, errorHandler, cancellationToken), source.Title);
-            await progressDialog.ShowDialog(this);
-            switch (progressDialog.Exception)
-            {
-                case null:
-                    if (source.IsMove)
-                    {
-                        await GuiClipboard.ClearAfterMoveAsync(this, source);
-                    }
-
-                    break;
-                case OperationCanceledException:
-                    break;
-                default:
-                    await ShowErrorAsync(progressDialog.Exception);
-                    break;
-            }
-
-            await ShowSkippedErrorsAsync(progressDialog);
+            await GuiClipboard.ClearAfterMoveAsync(this, source);
         }
 
         await RefreshPanesAsync(pane, otherPane);
@@ -1986,6 +2008,9 @@ public partial class MainWindow : Window
                 break;
             case CommanderActions.Home:
                 await GoHomeAsync(pane);
+                break;
+            case CommanderActions.Operations:
+                await ShowOperationsAsync();
                 break;
             case CommanderActions.CommandLine:
                 FocusCommandLine();

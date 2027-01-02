@@ -12,7 +12,9 @@ public partial class QuitDialog : Window
     public QuitDialog()
     {
         InitializeComponent();
-        MessageText.Text = AppInfo.Current.QuitQuestion;
+        MessageText.Text = FileOperationQueue.Default.QuitWarning is { } warning
+            ? $"{warning}\n\n{AppInfo.Current.QuitQuestion}"
+            : AppInfo.Current.QuitQuestion;
         YesButton.Click += (_, _) => Close(true);
         NoButton.Click += (_, _) => Close(false);
         Opened += (_, _) => DialogButtons.Focus(YesButton);

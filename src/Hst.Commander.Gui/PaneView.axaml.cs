@@ -1232,6 +1232,7 @@ public partial class PaneView : UserControl
     {
         // icons of files inside images are read from the pane's volume, so stop before navigating
         _iconsCancellation?.Cancel();
+        _navigations++;
         try
         {
             await action();
@@ -1247,7 +1248,16 @@ public partial class PaneView : UserControl
         {
             NavigationFailed?.Invoke(this, exception);
         }
+        finally
+        {
+            _navigations--;
+        }
     }
+
+    private int _navigations;
+
+    /// <summary>True while changing location or listing, so the pane isn't listed again meanwhile.</summary>
+    public bool IsNavigating => _navigations > 0;
 
     /// <summary>
     ///     Sorts the entries by a column whose header was clicked (ascending, or reversed when already sorted by it),
