@@ -6,7 +6,8 @@ namespace Hst.Commander.Tui;
 /// <summary>
 ///     Modal dialog asking for the connection details and credentials of a volume provider chosen with Alt+F1/Alt+F2
 ///     that needs them (<see cref="IConnectionVolumeProvider" />, e.g. FTP/SFTP): the protocol, host, port (empty for the
-///     protocol's default port), path (empty for the home directory), user name and password. Shows the last connection
+///     protocol's default port), path (empty for the home directory), user name and password, and for
+///     a protocol supporting it a private key file, whose passphrase is then the password. Shows the last connection
 ///     details and user name entered. Invalid input is shown below the fields and keeps the dialog open.
 ///     <see cref="Result" /> holds the location and credentials on OK or null on cancel.
 /// </summary>
@@ -19,6 +20,9 @@ public sealed class ConnectionDialog : TuiDialog
     private readonly Label _defaultPortLabel;
     private readonly TextField _pathField;
     private readonly TextField _userNameField;
+    private readonly Label _privateKeyLabel;
+    private readonly TextField _privateKeyField;
+    private readonly Label _privateKeyHintLabel;
     private readonly TextField _passwordField;
     private readonly Label _errorLabel;
 
@@ -27,7 +31,7 @@ public sealed class ConnectionDialog : TuiDialog
         _volumeProvider = volumeProvider;
         Title = volumeProvider.Name;
         Width = Dim.Percent(60);
-        Height = 17 + volumeProvider.Protocols.Count;
+        Height = 19 + volumeProvider.Protocols.Count;
         SetScheme(palette.DialogColorScheme);
 
         var details = VolumeConnector.GetLastConnectionDetails(volumeProvider);
@@ -61,13 +65,24 @@ public sealed class ConnectionDialog : TuiDialog
             X = 12, Y = y, Width = Dim.Fill(1), Text = VolumeConnector.GetLastUserName(volumeProvider)
         };
         y++;
+        _privateKeyLabel = new Label { X = 1, Y = y, Text = "Priv. key:" };
+        _privateKeyField = new TextField
+        {
+            X = 12, Y = y, Width = Dim.Fill(1), Text = VolumeConnector.GetLastPrivateKeyFile(volumeProvider)
+        };
+        y++;
+        _privateKeyHintLabel = new Label
+        {
+            X = 12, Y = y, Width = Dim.Fill(1), Text = "(its passphrase as the password)"
+        };
+        y++;
         var passwordLabel = new Label { X = 1, Y = y, Text = "Password:" };
         _passwordField = new TextField { X = 12, Y = y, Width = Dim.Fill(1), Secret = true };
         y += 2;
         _errorLabel = new Label { X = 1, Y = y, Width = Dim.Fill(1), Text = string.Empty };
 
-        _protocolRadioGroup.ValueChanged += (_, _) => UpdateDefaultPort();
-        UpdateDefaultPort();
+        _protocolRadioGroup.ValueChanged += (_, _) => UpdateProtocol();
+        UpdateProtocol();
 
         var okButton = new Button { Text = "OK", IsDefault = true };
         okButton.Accepting += (_, e) =>
@@ -76,7 +91,8 @@ public sealed class ConnectionDialog : TuiDialog
             try
             {
                 Result = VolumeConnector.CreateConnectionRequest(_volumeProvider, SelectedProtocol,
-                    _hostField.Text, _portField.Text, _pathField.Text, _userNameField.Text, _passwordField.Text);
+                    _hostField.Text, _portField.Text, _pathField.Text, _userNameField.Text, _passwordField.Text,
+                    _privateKeyField.Text);
             }
             catch (IOException exception)
             {
@@ -94,7 +110,8 @@ public sealed class ConnectionDialog : TuiDialog
         };
 
         Add(protocolLabel, _protocolRadioGroup, hostLabel, _hostField, portLabel, _portField, _defaultPortLabel,
-            pathLabel, _pathField, pathHintLabel, userNameLabel, _userNameField, passwordLabel, _passwordField,
+            pathLabel, _pathField, pathHintLabel, userNameLabel, _userNameField, _privateKeyLabel, _privateKeyField,
+            _privateKeyHintLabel, passwordLabel, _passwordField,
             _errorLabel);
         AddButton(okButton);
         AddButton(cancelButton);
@@ -115,6 +132,11 @@ public sealed class ConnectionDialog : TuiDialog
             : _volumeProvider.Protocols[Math.Clamp((_protocolRadioGroup.Value ?? 0), 0,
                 _volumeProvider.Protocols.Count - 1)].Name;
 
-    private void UpdateDefaultPort() =>
-        _defaultPortLabel.Text = $"(default {VolumeConnector.GetDefaultPortText(_volumeProvider, SelectedProtocol)})";
+    private void UpdateProtocol()
+    {
+        _defaultPortLabel.Text =
+            $"(default {VolumeConnector.GetDefaultPortText(_volumeProvider, SelectedProtocol)})";
+        _privateKeyLabel.Visible = _privateKeyField.Visible = _privateKeyHintLabel.Visible =
+            VolumeConnector.SupportsPrivateKey(_volumeProvider, SelectedProtocol);
+    }
 }

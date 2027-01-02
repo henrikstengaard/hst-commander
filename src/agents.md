@@ -127,7 +127,7 @@ All are in `Hst.Commander.Abstractions`; see [`docs/plugin-api.md`](../docs/plug
 | `IVolume` | A browsable container with a current directory: list, change directory, open/read/write, create container, delete, rename, set dates, Amiga metadata and attributes, host paths for starting files with the host OS. Write members throw `NotSupportedException` when read-only |
 | `IEntry` | An entry: `Name`, `Type` (container/item), `Size`, `ModifiedDate`, plus optional `DisplayName`, `Details`, `IsVolume`, `AmigaMetadata`, `Attributes` |
 | `IVolumeProvider` | What a pane can show (F1/F2); `CreateVolume` returns a new, independent volume on each call; optional `PathRoot` shows paths like `\\server\share\dir`; `ReadListedFiles` false skips reading listed files in the background for volume detection and icons (e.g. FTP) |
-| `IConnectionVolumeProvider` | A location volume provider asking for the protocol, host, port, path, user name and password in one connection dialog (e.g. FTP/SFTP), formatting them as a location with `FormatLocation` |
+| `IConnectionVolumeProvider` | A location volume provider asking for the protocol, host, port, path, user name, private key file (for protocols supporting it) and password in one connection dialog (e.g. FTP/SFTP), formatting them as a location with `FormatLocation` |
 | `ILocationVolumeProvider` | A volume provider asking for a location when chosen (e.g. an SMB path); `Connect` returns a `VolumeConnection` or throws `CredentialsRequiredException` to ask for a user name and password |
 | `IFileVolumeProvider` | Opens files as volumes (images), detected by magic signature with `IsMatch`; `CreateVolume(name, stream)` also gets the file's name; `CanWrite` for writable images |
 | `IVolumeCreator` | Creates a new volume file (F9) from input fields |
@@ -169,7 +169,7 @@ These apply across features and aren't obvious from a single file:
 
 - Other file-management operations (e.g. creating a new file with Shift+F4); changing the viewer's encoding and going to an offset; changing the editor's encoding and line breaks.
 - SMB 1, SMB ports other than 445 and browsing the network for servers (SMB credentials are only saved with bookmarks).
-- Implicit FTPS, SFTP private keys, confirming new server keys and writable images on FTP/SFTP servers.
+- Implicit FTPS, SFTP keys of an SSH agent, confirming new server keys and writable images on FTP/SFTP servers.
 - Writing to images other than Amiga adf, RDB and partition images, FAT, exFAT and NTFS images (also in VHD, VHDX and VDI images) and zip and lha archives; ISO images, lzx, rar, 7z and tar archives and gzip, xz, bzip2, zstd and compress (.Z) files are read-only, as are Amiga images inside other images.
 - Changing RDB, MBR and GPT partitions, other Amiga file systems (e.g. SFS\2), writing ext2/3/4, XFS, Btrfs, HFS+, SquashFS and UDF, APFS, Apple partition maps, differencing VHDX/VDI and vmdk images.
 - Unloading or reloading plugins while running, and a list of loaded plugins in the UI.

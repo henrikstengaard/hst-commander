@@ -103,28 +103,15 @@ public sealed class RemoteConnector(KnownHosts? knownHosts = null) : IRemoteConn
     {
         if (credentials is not { UserName.Length: > 0 })
         {
-            throw new CredentialsRequiredException($"SFTP server {server} needs a user name and password");
+            throw new CredentialsRequiredException($"SFTP server {server} needs a user name and a password or private key");
         }
 
-        var connectionInfo = new ConnectionInfo(server.Host, server.Port, credentials.UserName,
-            new PasswordAuthenticationMethod(credentials.UserName, credentials.Password),
-            new KeyboardInteractiveAuthenticationMethod(credentials.UserName))
+        // decrypting a private key is slow on purpose, so not on the calling (UI) thread
+        using var login = await Task.Run(() => SftpLogin.Create(credentials), cancellationToken);
+        var connectionInfo = new ConnectionInfo(server.Host, server.Port, credentials.UserName, login.Methods)
         {
             Timeout = Timeout
         };
-
-        // servers asking for the password with keyboard-interactive authentication get the password
-        foreach (var method in connectionInfo.AuthenticationMethods.OfType<KeyboardInteractiveAuthenticationMethod>())
-        {
-            method.AuthenticationPrompt += (_, e) =>
-            {
-                foreach (var prompt in e.Prompts)
-                {
-                    prompt.Response = credentials.Password;
-                }
-            };
-        }
-
         var client = new SftpClient(connectionInfo) { OperationTimeout = Timeout };
         string? keyFailure = null;
         client.HostKeyReceived += (_, e) =>
@@ -149,7 +136,10 @@ public sealed class RemoteConnector(KnownHosts? knownHosts = null) : IRemoteConn
             throw exception switch
             {
                 SshAuthenticationException => new CredentialsRequiredException(
-                    $"Logging in to {server} as '{credentials.UserName}' failed, check the user name and password",
+                    string.IsNullOrWhiteSpace(credentials.PrivateKeyFile)
+                        ? $"Logging in to {server} as '{credentials.UserName}' failed, check the user name and password"
+                        : $"Logging in to {server} as '{credentials.UserName}' with the private key failed, " +
+                          "check the user name and key",
                     exception),
                 _ => new IOException($"Can't connect to {server}: {exception.Message}", exception)
             };

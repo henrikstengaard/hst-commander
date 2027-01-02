@@ -31,6 +31,13 @@ public sealed record Bookmark(
     bool HasPassword)
 {
     /// <summary>
+    ///     Path of the private key file connected with, null for none. The stored password is then the passphrase of the
+    ///     key. Only the path is stored, never the key.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PrivateKeyFile { get; init; }
+
+    /// <summary>
     ///     Path of the bookmark in another location, e.g. "\server2\share\dir" for "\server2\share" when the
     ///     path is "\server\share\dir" in the location "\server\share"; null when the bookmark has no location or
     ///     its path isn't in it. Used by the edit bookmark dialog to change the path along with the location.
@@ -76,6 +83,12 @@ public sealed record BookmarkChanges(
     string? Password,
     bool StorePassword)
 {
+    /// <summary>
+    ///     Private key file connected with, empty for none, null to keep the one of the bookmark (when the dialog doesn't
+    ///     show it, as the volume provider has no protocol supporting private keys).
+    /// </summary>
+    public string? PrivateKeyFile { get; init; }
+
     /// <summary>
     ///     Message for input that can't be saved for a bookmark, e.g. an empty description or path, or storing the
     ///     password without one entered or stored; null when the changes can be saved.
@@ -213,6 +226,11 @@ public sealed class BookmarkStore(string filePath, ICredentialStore credentialSt
                     : existing.Location,
                 Path = changes.Path.Trim(),
                 UserName = userName,
+                PrivateKeyFile = !hasLocation || changes.PrivateKeyFile == null
+                    ? existing.PrivateKeyFile
+                    : string.IsNullOrWhiteSpace(changes.PrivateKeyFile)
+                        ? null
+                        : changes.PrivateKeyFile.Trim(),
                 HasPassword = existing.HasPassword && (!hasLocation || userName != null && changes.StorePassword)
             };
             bookmarks[index] = edited;
@@ -272,16 +290,24 @@ public sealed class BookmarkStore(string filePath, ICredentialStore credentialSt
 
     /// <summary>
     ///     Credentials of a bookmark with a stored password, null when it has none or there is no credential store (the
-    ///     user is then asked for them). Throws <see cref="IOException" /> with a message for the credentials dialog
+    ///     user is then asked for them). A bookmark with a private key has credentials without a password then, as the key
+    ///     may not need a passphrase. Throws <see cref="IOException" /> with a message for the credentials dialog
     ///     when the stored password can't be read, e.g. from a locked keyring, or is missing from the store.
     /// </summary>
     public VolumeCredentials? GetCredentials(Bookmark bookmark)
     {
         ArgumentNullException.ThrowIfNull(bookmark);
 
-        if (bookmark is not { HasPassword: true, UserName: { } userName } || !credentialStore.IsAvailable)
+        if (bookmark.UserName is not { } userName)
         {
             return null;
+        }
+
+        if (!bookmark.HasPassword || !credentialStore.IsAvailable)
+        {
+            return bookmark.PrivateKeyFile == null
+                ? null
+                : VolumeConnector.CreateCredentials(userName, string.Empty, bookmark.PrivateKeyFile);
         }
 
         string? password;
@@ -298,15 +324,27 @@ public sealed class BookmarkStore(string filePath, ICredentialStore credentialSt
         }
 
         return password != null
-            ? new VolumeCredentials(userName, password)
+            ? VolumeConnector.CreateCredentials(userName, password, bookmark.PrivateKeyFile)
             : throw new IOException(
                 $"The stored password wasn't found in {credentialStore.Name}. Enter it to connect.");
     }
 
     /// <summary>Question asked when bookmarking a location connected to with a user name and password.</summary>
     public string GetStorePasswordQuestion(Bookmark bookmark) =>
-        $"Store the password of '{bookmark.UserName}' for {bookmark.Location ?? bookmark.Path} securely in " +
+        $"Store the {(bookmark.PrivateKeyFile == null ? "password" : "password or passphrase")} of " +
+        $"'{bookmark.UserName}' for {bookmark.Location ?? bookmark.Path} securely in " +
         $"{credentialStore.Name}? Otherwise the bookmark asks for it when opened.";
+
+    /// <summary>
+    ///     False when there is no password to store with a bookmark of a location connected to with the credentials: a
+    ///     private key without a passphrase.
+    /// </summary>
+    public static bool HasPasswordToStore(VolumeCredentials credentials)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+
+        return credentials.PrivateKeyFile == null || credentials.Password.Length > 0;
+    }
 
     /// <summary>Message shown when credentials can't be stored securely on this system.</summary>
     public static string GetUnavailableMessage() =>
@@ -413,6 +451,24 @@ public static class BookmarkOpener
     }
 
     /// <summary>
+    ///     True when the volume provider of a bookmark has a protocol supporting private keys, e.g. FTP/SFTP, so the edit
+    ///     bookmark dialog shows the private key file; the location may be changed to another protocol in it.
+    /// </summary>
+    public static bool SupportsPrivateKey(Bookmark bookmark, IReadOnlyList<IVolumeProvider>? volumeProviders = null)
+    {
+        try
+        {
+            return bookmark.Location != null &&
+                   GetVolumeProvider(bookmark, volumeProviders) is IConnectionVolumeProvider volumeProvider &&
+                   volumeProvider.Protocols.Any(protocol => protocol.SupportsPrivateKey);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     ///     Opens a bookmark in a pane's navigation context. The location is unchanged when it can't be opened, throwing
     ///     <see cref="IOException" />, or when the credentials dialog is cancelled, returning false. When a stored
     ///     password can't be read (see <see cref="BookmarkStore.GetCredentials" />), the credentials dialog says so.
@@ -465,7 +521,8 @@ public static class BookmarkOpener
         }
 
         var connection = await VolumeConnector.ConnectAsync(locationVolumeProvider,
-            bookmark.Location ?? bookmark.Path, ask, show, hide, credentials, bookmark.UserName, cancellationToken);
+            bookmark.Location ?? bookmark.Path, ask, show, hide, credentials, bookmark.UserName,
+            bookmark.PrivateKeyFile, cancellationToken);
         if (connection == null)
         {
             return false;

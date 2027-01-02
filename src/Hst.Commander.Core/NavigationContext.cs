@@ -187,7 +187,7 @@ public sealed class NavigationContext : IDisposable
     /// <summary>
     ///     Bookmark of the current location with a description (see <see cref="BookmarkStore" />): the volume provider
     ///     and the current path, and for a volume provider connected to a location (e.g. SMB) the location to connect to
-    ///     again, without images or credentials (e.g. "\\server\share\dir" of an image in it), and the user name.
+    ///     again, without images or credentials (e.g. "\\server\share\dir" of an image in it), the user name and the private key file.
     /// </summary>
     public Bookmark CreateBookmark(string description)
     {
@@ -214,7 +214,10 @@ public sealed class NavigationContext : IDisposable
             : connection.Location;
         var userName = connection.Credentials is { UserName.Length: > 0 } credentials ? credentials.UserName : null;
         return new Bookmark(id, description, connection.LocationVolumeProvider.Name, location, CurrentPath, userName,
-            false);
+            false)
+        {
+            PrivateKeyFile = connection.Credentials?.PrivateKeyFile
+        };
     }
 
     /// <summary>

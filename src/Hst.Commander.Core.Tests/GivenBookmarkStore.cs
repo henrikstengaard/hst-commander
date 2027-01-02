@@ -299,4 +299,46 @@ public class GivenBookmarkStore : IDisposable
         // act and assert
         Assert.Empty(_store.Load());
     }
+
+    [Fact]
+    public void When_BookmarkHasPrivateKey_Then_CredentialsHaveItWithAndWithoutPassphrase()
+    {
+        // arrange
+        var bookmark = CreateBookmark("1", "server", "user") with { PrivateKeyFile = "~/.ssh/id" };
+        _store.Add(bookmark);
+
+        // act and assert - without a passphrase the key is tried without asking
+        Assert.Equal(new VolumeCredentials("user", "") { PrivateKeyFile = "~/.ssh/id" },
+            _store.GetCredentials(Assert.Single(_store.Load())));
+        _store.StorePassword(bookmark, "passphrase");
+        Assert.Equal(new VolumeCredentials("user", "passphrase") { PrivateKeyFile = "~/.ssh/id" },
+            _store.GetCredentials(Assert.Single(_store.Load())));
+        Assert.DoesNotContain("passphrase", File.ReadAllText(_store.FilePath));
+    }
+
+    [Theory]
+    [InlineData(null, "key")]
+    [InlineData("", null)]
+    [InlineData(" key2 ", "key2")]
+    public void When_PrivateKeyOfBookmarkIsEdited_Then_ItIsKeptRemovedOrChanged(string? entered, string? expected)
+    {
+        // arrange
+        _store.Add(CreateBookmark("1", "server", "user") with { PrivateKeyFile = "key" });
+
+        // act
+        _store.Edit("1", new BookmarkChanges("server", @"\\server\share", @"\\server\share", "user", null, false)
+        {
+            PrivateKeyFile = entered
+        });
+
+        // assert
+        Assert.Equal(expected, Assert.Single(_store.Load()).PrivateKeyFile);
+    }
+
+    [Fact]
+    public void When_BookmarkHasNoPrivateKey_Then_ItIsNotWritten()
+    {
+        _store.Add(CreateBookmark("1", "share", "user"));
+        Assert.DoesNotContain(nameof(Bookmark.PrivateKeyFile), File.ReadAllText(_store.FilePath));
+    }
 }

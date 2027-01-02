@@ -29,7 +29,7 @@ Hst Commander comes with two front-ends that have the same functionality:
   - Amiga disk files (adf) and hard disk images with a rigid disk block (RDB), with Fast File System, PFS3 and SFS partitions.
 - Writing to Amiga adf, RDB and partition images, to FAT, exFAT and NTFS images (also in VHD, VHDX and VDI images) and to zip and lha archives, shared safely by both panes and file operations.
 - Physical disks, internal and external (e.g. USB), read and written like disk images through a block cache (as administrator or root; Hst Commander offers to restart elevated).
-- FTP, FTPS (explicit TLS) and SFTP servers, entered in a connection dialog.
+- FTP, FTPS (explicit TLS) and SFTP servers, entered in a connection dialog, with password or private key login for SFTP.
 - Windows file shares and other SMB 2/3 servers with the SMB plugin, installed separately (see [SMB plugin](#smb-plugin)), entered as `\\server\share` or `smb://server/share`.
 - Bookmarks of any location, with passwords stored in Windows Credential Manager, the macOS Keychain or the Linux Secret Service.
 - Changing location by typing a path, including paths into images, or clicking the path above a pane.
@@ -291,7 +291,7 @@ See [docs/status.md](docs/status.md) for what works. Not implemented yet, among 
 - Creating a new file (Shift+F4), and changing the encoding of the viewer and the editor.
 - Writing to ISO images, lzx, rar, 7z and tar archives and gzip, xz, bzip2, zstd and compress (.Z) files, to ext partitions and to Amiga images inside other images.
 - Changing RDB, MBR and GPT partitions, other Amiga file systems (e.g. SFS\2), writing XFS, Btrfs, HFS+, SquashFS and UDF, APFS and vmdk images.
-- SMB 1, browsing the network for servers, implicit FTPS and SFTP private keys.
+- SMB 1, browsing the network for servers and implicit FTPS.
 - Unloading or reloading plugins while running.
 
 ## License

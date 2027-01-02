@@ -15,6 +15,7 @@ public static class VolumeConnector
     private static readonly Lock LastLocationsLock = new();
     private static readonly Dictionary<string, string> LastLocations = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, string> LastUserNames = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> LastPrivateKeyFiles = new(StringComparer.Ordinal);
 
     /// <summary>Last location entered for a volume provider, empty when none.</summary>
     public static string GetLastLocation(ILocationVolumeProvider volumeProvider)
@@ -35,6 +36,38 @@ public static class VolumeConnector
         lock (LastLocationsLock)
         {
             return LastUserNames.GetValueOrDefault(volumeProvider.Name, string.Empty);
+        }
+    }
+
+    /// <summary>Last private key file a volume provider was connected with, empty when none.</summary>
+    public static string GetLastPrivateKeyFile(ILocationVolumeProvider volumeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(volumeProvider);
+
+        lock (LastLocationsLock)
+        {
+            return LastPrivateKeyFiles.GetValueOrDefault(volumeProvider.Name, string.Empty);
+        }
+    }
+
+    /// <summary>True when the user can log in with a private key with a protocol of a volume provider, e.g. SFTP.</summary>
+    public static bool SupportsPrivateKey(IConnectionVolumeProvider volumeProvider, string protocol)
+    {
+        ArgumentNullException.ThrowIfNull(volumeProvider);
+
+        return volumeProvider.Protocols.Any(candidate => candidate.Name == protocol && candidate.SupportsPrivateKey);
+    }
+
+    private static bool LocationSupportsPrivateKey(ILocationVolumeProvider volumeProvider, string location)
+    {
+        try
+        {
+            return volumeProvider is IConnectionVolumeProvider connectionVolumeProvider && SupportsPrivateKey(
+                connectionVolumeProvider, connectionVolumeProvider.ParseLocation(location).Protocol);
+        }
+        catch (IOException)
+        {
+            return false;
         }
     }
 
@@ -93,9 +126,13 @@ public static class VolumeConnector
     /// <param name="port">Port entered, empty for the default port.</param>
     /// <param name="path">Path entered, empty for the home directory.</param>
     /// <param name="userName">User name entered.</param>
-    /// <param name="password">Password entered.</param>
+    /// <param name="password">Password entered, or the passphrase of the private key.</param>
+    /// <param name="privateKeyFile">
+    ///     Private key file entered, empty for none; ignored for a protocol not supporting private keys.
+    /// </param>
     public static ConnectionRequest CreateConnectionRequest(IConnectionVolumeProvider volumeProvider,
-        string protocol, string host, string port, string path, string userName, string password)
+        string protocol, string host, string port, string path, string userName, string password,
+        string privateKeyFile = "")
     {
         ArgumentNullException.ThrowIfNull(volumeProvider);
 
@@ -107,9 +144,22 @@ public static class VolumeConnector
         var location = volumeProvider.FormatLocation(new ConnectionDetails(protocol, host.Trim(), ParsePort(port),
             path.Trim()));
         userName = userName.Trim();
+        privateKeyFile = SupportsPrivateKey(volumeProvider, protocol) ? privateKeyFile.Trim() : string.Empty;
+        if (privateKeyFile.Length > 0 && userName.Length == 0)
+        {
+            throw new IOException("Enter the user name to log in with the private key");
+        }
+
         return new ConnectionRequest(location,
-            userName.Length > 0 ? new VolumeCredentials(userName, password) : null);
+            userName.Length > 0 ? CreateCredentials(userName, password, privateKeyFile) : null);
     }
+
+    /// <summary>Credentials entered in a dialog, without a private key file when it's empty.</summary>
+    public static VolumeCredentials CreateCredentials(string userName, string password, string? privateKeyFile) =>
+        new(userName.Trim(), password)
+        {
+            PrivateKeyFile = string.IsNullOrWhiteSpace(privateKeyFile) ? null : privateKeyFile.Trim()
+        };
 
     /// <summary>Default port shown for a protocol in the connection dialog, e.g. "22".</summary>
     public static string GetDefaultPortText(IConnectionVolumeProvider volumeProvider, string protocol) =>
@@ -139,11 +189,12 @@ public static class VolumeConnector
     ///     User name shown the first time credentials are asked for when <paramref name="credentials" /> is null, e.g. the
     ///     user name of a bookmark without a stored password.
     /// </param>
+    /// <param name="privateKeyFile">Private key file shown like <paramref name="userName" />.</param>
     /// <param name="cancellationToken"></param>
     public static async Task<LocationConnection?> ConnectAsync(ILocationVolumeProvider volumeProvider,
         string location, Func<CredentialsRequest, Task<VolumeCredentials?>> askCredentials, Action<string> show,
         Action hide, VolumeCredentials? credentials = null, string? userName = null,
-        CancellationToken cancellationToken = default)
+        string? privateKeyFile = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(volumeProvider);
         ArgumentNullException.ThrowIfNull(location);
@@ -155,6 +206,7 @@ public static class VolumeConnector
             LastLocations[volumeProvider.Name] = location;
         }
 
+        var supportsPrivateKey = LocationSupportsPrivateKey(volumeProvider, location);
         while (true)
         {
             try
@@ -167,6 +219,10 @@ public static class VolumeConnector
                     lock (LastLocationsLock)
                     {
                         LastUserNames[volumeProvider.Name] = credentials.UserName;
+                        if (supportsPrivateKey)
+                        {
+                            LastPrivateKeyFiles[volumeProvider.Name] = credentials.PrivateKeyFile ?? string.Empty;
+                        }
                     }
                 }
 
@@ -175,7 +231,11 @@ public static class VolumeConnector
             catch (CredentialsRequiredException exception)
             {
                 credentials = await askCredentials(new CredentialsRequest(volumeProvider.Name, location,
-                    exception.Message, credentials?.UserName ?? userName ?? string.Empty));
+                    exception.Message, credentials?.UserName ?? userName ?? string.Empty)
+                {
+                    SupportsPrivateKey = supportsPrivateKey,
+                    PrivateKeyFile = (credentials == null ? privateKeyFile : credentials.PrivateKeyFile) ?? string.Empty
+                });
                 if (credentials == null)
                 {
                     return null;
@@ -193,7 +253,14 @@ public static class VolumeConnector
 /// <param name="Location">Location connected to, e.g. "\\server\share".</param>
 /// <param name="Message">Why credentials are needed, e.g. the user name or password was rejected.</param>
 /// <param name="UserName">User name shown initially, the last one entered.</param>
-public sealed record CredentialsRequest(string VolumeProviderName, string Location, string Message, string UserName);
+public sealed record CredentialsRequest(string VolumeProviderName, string Location, string Message, string UserName)
+{
+    /// <summary>True when the location can be logged in to with a private key, which the dialog then asks for too.</summary>
+    public bool SupportsPrivateKey { get; init; }
+
+    /// <summary>Private key file shown initially, the last one entered; empty for none.</summary>
+    public string PrivateKeyFile { get; init; } = string.Empty;
+}
 
 /// <summary>
 ///     Input of the connection dialog of a volume provider asking for connection details

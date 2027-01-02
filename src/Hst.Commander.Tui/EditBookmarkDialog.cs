@@ -4,7 +4,8 @@ namespace Hst.Commander.Tui;
 
 /// <summary>
 ///     Modal dialog editing a bookmark (F4 or Edit in the bookmark list): its description and path, and for a bookmark of
-///     a volume provider asking for a location (e.g. SMB or FTP/SFTP), the location, user name and stored password.
+///     a volume provider asking for a location (e.g. SMB or FTP/SFTP), the location, user name, private key file
+///     (when it supports one) and stored password.
 ///     Changing the location changes the path along with it until the path is edited. Invalid input is shown below the
 ///     fields and keeps the dialog open. <see cref="Result" /> holds the changes on OK or null on cancel.
 /// </summary>
@@ -17,6 +18,7 @@ public sealed class EditBookmarkDialog : TuiDialog
     private readonly TextField? _locationField;
     private readonly TextField _pathField;
     private readonly TextField? _userNameField;
+    private readonly TextField? _privateKeyField;
     private readonly TextField? _passwordField;
     private readonly CheckBox? _storePasswordCheckBox;
     private readonly Label _errorLabel;
@@ -72,6 +74,21 @@ public sealed class EditBookmarkDialog : TuiDialog
                 X = FieldX, Y = y, Width = Dim.Fill(1), Text = bookmark.UserName ?? string.Empty
             };
             y++;
+            if (BookmarkOpener.SupportsPrivateKey(bookmark))
+            {
+                var privateKeyLabel = new Label { X = 1, Y = y, Text = "Private key:" };
+                _privateKeyField = new TextField
+                {
+                    X = FieldX, Y = y, Width = Dim.Fill(1), Text = bookmark.PrivateKeyFile ?? string.Empty
+                };
+                Add(userNameLabel, _userNameField, privateKeyLabel, _privateKeyField);
+                y++;
+            }
+            else
+            {
+                Add(userNameLabel, _userNameField);
+            }
+
             var passwordLabel = new Label { X = 1, Y = y, Text = "Password:" };
             _passwordField = new TextField { X = FieldX, Y = y, Width = Dim.Fill(1), Secret = true };
             y++;
@@ -88,8 +105,7 @@ public sealed class EditBookmarkDialog : TuiDialog
                 Text = $"_Store the password in {credentialStoreName}",
                 Value = bookmark.HasPassword ? CheckState.Checked : CheckState.UnChecked
             };
-            Add(userNameLabel, _userNameField, passwordLabel, _passwordField, passwordHintLabel,
-                _storePasswordCheckBox);
+            Add(passwordLabel, _passwordField, passwordHintLabel, _storePasswordCheckBox);
             y++;
         }
 
@@ -106,7 +122,10 @@ public sealed class EditBookmarkDialog : TuiDialog
             e.Handled = true;
             var changes = new BookmarkChanges(_descriptionField.Text, _locationField?.Text, _pathField.Text,
                 _userNameField?.Text, _passwordField?.Text,
-                _storePasswordCheckBox?.Value == CheckState.Checked);
+                _storePasswordCheckBox?.Value == CheckState.Checked)
+            {
+                PrivateKeyFile = _privateKeyField?.Text
+            };
             if (changes.GetError(_bookmark) is { } error)
             {
                 _errorLabel.Text = error;

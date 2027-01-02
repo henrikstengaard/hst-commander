@@ -62,6 +62,9 @@ public sealed record RemoteLocation(
         new(nameof(RemoteProtocol.Ftp).ToUpperInvariant(), "FTP", 21),
         new(nameof(RemoteProtocol.Ftps).ToUpperInvariant(), "FTPS (FTP over TLS)", 21),
         new(nameof(RemoteProtocol.Sftp).ToUpperInvariant(), "SFTP (SSH)", 22)
+        {
+            SupportsPrivateKey = true
+        }
     ];
 
     /// <summary>URL scheme of a protocol, e.g. "sftp".</summary>

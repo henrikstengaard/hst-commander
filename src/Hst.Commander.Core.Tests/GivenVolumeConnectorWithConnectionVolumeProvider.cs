@@ -134,4 +134,59 @@ public class GivenVolumeConnectorWithConnectionVolumeProvider : IDisposable
         Assert.NotNull(connection);
         Assert.Equal("user", Assert.Single(requests).UserName);
     }
+
+    [Fact]
+    public void When_DialogInputHasPrivateKey_Then_OnlyProtocolsSupportingItUseIt()
+    {
+        // act
+        var sftp = VolumeConnector.CreateConnectionRequest(_volumeProvider, "SFTP", "server", "", "", "user", "",
+            " ~/.ssh/id ");
+        var ftp = VolumeConnector.CreateConnectionRequest(_volumeProvider, "FTP", "server", "", "", "user", "",
+            "~/.ssh/id");
+
+        // assert
+        Assert.Equal("~/.ssh/id", sftp.Credentials?.PrivateKeyFile);
+        Assert.Null(ftp.Credentials?.PrivateKeyFile);
+        Assert.Throws<IOException>(() => VolumeConnector.CreateConnectionRequest(_volumeProvider, "SFTP", "server", "",
+            "", "", "", "~/.ssh/id"));
+    }
+
+    [Theory]
+    [InlineData("sftp://server", true)]
+    [InlineData("ftp://server", false)]
+    public async Task When_LoginIsRejected_Then_PrivateKeyIsAskedForWhenSupported(string location, bool isSupported)
+    {
+        // arrange
+        CredentialsRequest? asked = null;
+        var credentials = new VolumeCredentials("user", "wrong") { PrivateKeyFile = "key" };
+
+        // act
+        await VolumeConnector.ConnectAsync(_volumeProvider, location, request =>
+        {
+            asked = request;
+            return Task.FromResult<VolumeCredentials?>(null);
+        }, Ignore, Ignore, credentials);
+
+        // assert
+        Assert.Equal(isSupported, asked?.SupportsPrivateKey);
+        Assert.Equal("key", asked?.PrivateKeyFile);
+    }
+
+    [Fact]
+    public async Task When_ConnectedWithPrivateKey_Then_ItIsRememberedAndKeptWhenConnectingToFtp()
+    {
+        // arrange
+        var credentials = new VolumeCredentials("user", "secret") { PrivateKeyFile = "key" };
+        _server.Credentials = credentials;
+
+        // act
+        await VolumeConnector.ConnectAsync(_volumeProvider, "sftp://server",
+            _ => Task.FromResult<VolumeCredentials?>(null), Ignore, Ignore, credentials);
+        _server.Credentials = new VolumeCredentials("user", "secret");
+        await VolumeConnector.ConnectAsync(_volumeProvider, "ftp://server",
+            _ => Task.FromResult<VolumeCredentials?>(null), Ignore, Ignore, _server.Credentials);
+
+        // assert
+        Assert.Equal("key", VolumeConnector.GetLastPrivateKeyFile(_volumeProvider));
+    }
 }
