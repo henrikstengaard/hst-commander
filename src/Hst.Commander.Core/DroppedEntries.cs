@@ -93,12 +93,12 @@ public sealed class DroppedEntries : IDisposable
     public async Task CopyAsync(NavigationContext destinationContext, string destinationPath, string filter,
         IProgress<CopyProgress>? progress = null,
         Func<OverwriteRequest, CancellationToken, Task<OverwriteAnswer>>? confirmOverwrite = null,
-        CancellationToken cancellationToken = default)
+        CopyErrorHandler? errorHandler = null, CancellationToken cancellationToken = default)
     {
         foreach (var (context, entries) in _groups)
         {
             await context.CopyAsync(entries, destinationContext, destinationPath, filter, progress, confirmOverwrite,
-                cancellationToken);
+                errorHandler, cancellationToken);
         }
     }
 
@@ -106,12 +106,12 @@ public sealed class DroppedEntries : IDisposable
     public async Task MoveAsync(NavigationContext destinationContext, string destinationPath, string filter,
         IProgress<CopyProgress>? progress = null,
         Func<OverwriteRequest, CancellationToken, Task<OverwriteAnswer>>? confirmOverwrite = null,
-        CancellationToken cancellationToken = default)
+        CopyErrorHandler? errorHandler = null, CancellationToken cancellationToken = default)
     {
         foreach (var (context, entries) in _groups)
         {
             await context.MoveAsync(entries, destinationContext, destinationPath, filter, progress, confirmOverwrite,
-                cancellationToken);
+                errorHandler, cancellationToken);
         }
     }
 

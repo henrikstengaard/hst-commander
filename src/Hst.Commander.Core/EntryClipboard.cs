@@ -95,11 +95,11 @@ public sealed class EntryClipboard : IDisposable
             // pasting cut entries moves them away, which isn't another application moving them (CheckCutMoved)
             Interlocked.Increment(ref clipboard._pasteCount);
             return new PasteSource(clipboard.Entries, clipboard.IsCut, false,
-                (destination, progress, confirmOverwrite, token) => clipboard.IsCut
+                (destination, progress, confirmOverwrite, errorHandler, token) => clipboard.IsCut
                     ? clipboard.Context.MoveAsync(clipboard.Entries, destination, destination.CurrentPath,
-                        EntryFilter.All, progress, confirmOverwrite, token)
+                        EntryFilter.All, progress, confirmOverwrite, errorHandler, token)
                     : clipboard.Context.CopyAsync(clipboard.Entries, destination, destination.CurrentPath,
-                        EntryFilter.All, progress, confirmOverwrite, token),
+                        EntryFilter.All, progress, confirmOverwrite, errorHandler, token),
                 new PasteEnd(() => Interlocked.Decrement(ref clipboard._pasteCount)));
         }
 
@@ -110,11 +110,11 @@ public sealed class EntryClipboard : IDisposable
 
         var dropped = await DroppedEntries.OpenAsync(hostFiles, settings, cancellationToken);
         return new PasteSource(dropped.Entries, isHostMove, true,
-            (destination, progress, confirmOverwrite, token) => isHostMove
+            (destination, progress, confirmOverwrite, errorHandler, token) => isHostMove
                 ? dropped.MoveAsync(destination, destination.CurrentPath, EntryFilter.All, progress,
-                    confirmOverwrite, token)
+                    confirmOverwrite, errorHandler, token)
                 : dropped.CopyAsync(destination, destination.CurrentPath, EntryFilter.All, progress,
-                    confirmOverwrite, token), dropped);
+                    confirmOverwrite, errorHandler, token), dropped);
     }
 
     /// <summary>
@@ -247,7 +247,7 @@ public sealed class PasteSource(
     bool isMove,
     bool isFromHost,
     Func<NavigationContext, IProgress<CopyProgress>?, Func<OverwriteRequest, CancellationToken, Task<OverwriteAnswer>>?,
-        CancellationToken, Task> paste,
+        CopyErrorHandler?, CancellationToken, Task> paste,
     IDisposable? resources) : IDisposable
 {
     /// <summary>The pasted entries.</summary>
@@ -268,10 +268,10 @@ public sealed class PasteSource(
     /// </summary>
     public Task PasteAsync(NavigationContext destination, IProgress<CopyProgress>? progress = null,
         Func<OverwriteRequest, CancellationToken, Task<OverwriteAnswer>>? confirmOverwrite = null,
-        CancellationToken cancellationToken = default)
+        CopyErrorHandler? errorHandler = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        return paste(destination, progress, confirmOverwrite, cancellationToken);
+        return paste(destination, progress, confirmOverwrite, errorHandler, cancellationToken);
     }
 
     public void Dispose() => resources?.Dispose();

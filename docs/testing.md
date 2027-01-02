@@ -67,7 +67,7 @@ Copy the list into the release's pull request or an issue and tick it per OS and
 
 ### File operations
 
-- [ ] F5 copies and F6 moves marked entries between the panes, with the progress dialog (and the taskbar or terminal tab progress); copying over existing files asks to overwrite; Cancel stops.
+- [ ] F5 copies and F6 moves marked entries between the panes, with the progress dialog (and the taskbar or terminal tab progress); copying over existing files asks to overwrite; Cancel stops. Moving a file opened by another application (Windows) asks to retry, skip, skip all or cancel; the other files are moved and the errors skipped are shown.
 - [ ] Shift+F6 renames, F7 makes a directory, F8 and Delete delete after confirming.
 - [ ] Ctrl+C/Ctrl+X/Ctrl+V (Alt+V in the TUI) copy, cut and paste between the panes; on Windows also to and from Explorer, including files inside an archive. (GUI) Also with Finder and the Linux file manager.
 - [ ] (GUI) Dragging entries to the file manager (Explorer, Finder, Files on Ubuntu) and dropping files from it on a pane copies them, also without Shift from Files, which suggests a move.

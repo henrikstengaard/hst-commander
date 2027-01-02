@@ -2188,8 +2188,10 @@ public sealed class MainWindow : Window
         var progressDialog = new CopyProgressDialog(_palette);
         var progress = new UiProgress<CopyProgress>(value => UiThread.Post(() => progressDialog.Update(value)));
         var cancellationToken = progressDialog.CancellationToken;
+        var errorHandler = new CopyErrorHandler(AskCopyErrorAsync);
         var copyTask = Task.Run(() => pane.NavigationContext.CopyAsync(entries, otherPane.NavigationContext,
-            request.Destination, request.Filter, progress, ConfirmOverwriteAsync, cancellationToken));
+            request.Destination, request.Filter, progress, ConfirmOverwriteAsync, errorHandler,
+            cancellationToken));
         _ = copyTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
         TuiApp.App.Run(progressDialog);
         progressDialog.Dispose();
@@ -2197,7 +2199,12 @@ public sealed class MainWindow : Window
         try
         {
             await copyTask;
-            pane.NavigationContext.ClearMarks();
+
+            // the marks are kept when errors were skipped, so the entries can be copied again
+            if (errorHandler.SkippedErrors.Count == 0)
+            {
+                pane.NavigationContext.ClearMarks();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -2207,6 +2214,7 @@ public sealed class MainWindow : Window
             ErrorBox.Show(exception);
         }
 
+        ShowSkippedErrors(errorHandler);
         await InitializePaneAsync(pane);
         await InitializePaneAsync(otherPane);
         pane.TableView.SetFocus();
@@ -2266,8 +2274,10 @@ public sealed class MainWindow : Window
         var progressDialog = new CopyProgressDialog(_palette, "Move");
         var progress = new UiProgress<CopyProgress>(value => UiThread.Post(() => progressDialog.Update(value)));
         var cancellationToken = progressDialog.CancellationToken;
+        var errorHandler = new CopyErrorHandler(AskCopyErrorAsync);
         var moveTask = Task.Run(() => pane.NavigationContext.MoveAsync(entries, otherPane.NavigationContext,
-            request.Destination, request.Filter, progress, ConfirmOverwriteAsync, cancellationToken));
+            request.Destination, request.Filter, progress, ConfirmOverwriteAsync, errorHandler,
+            cancellationToken));
         _ = moveTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
         TuiApp.App.Run(progressDialog);
         progressDialog.Dispose();
@@ -2275,7 +2285,12 @@ public sealed class MainWindow : Window
         try
         {
             await moveTask;
-            pane.NavigationContext.ClearMarks();
+
+            // the marks are kept when errors were skipped, so the entries can be moved again
+            if (errorHandler.SkippedErrors.Count == 0)
+            {
+                pane.NavigationContext.ClearMarks();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -2285,6 +2300,7 @@ public sealed class MainWindow : Window
             ErrorBox.Show(exception);
         }
 
+        ShowSkippedErrors(errorHandler);
         await InitializePaneAsync(pane);
         await InitializePaneAsync(otherPane);
         pane.TableView.SetFocus();
@@ -2489,8 +2505,9 @@ public sealed class MainWindow : Window
             var progress =
                 new UiProgress<CopyProgress>(value => UiThread.Post(() => progressDialog.Update(value)));
             var cancellationToken = progressDialog.CancellationToken;
+            var errorHandler = new CopyErrorHandler(AskCopyErrorAsync);
             var pasteTask = Task.Run(() => source.PasteAsync(pane.NavigationContext, progress,
-                ConfirmOverwriteAsync, cancellationToken));
+                ConfirmOverwriteAsync, errorHandler, cancellationToken));
             _ = pasteTask.ContinueWith(_ => UiThread.Post(progressDialog.Complete), TaskScheduler.Default);
             TuiApp.App.Run(progressDialog);
             progressDialog.Dispose();
@@ -2518,6 +2535,8 @@ public sealed class MainWindow : Window
             {
                 ErrorBox.Show(exception);
             }
+
+            ShowSkippedErrors(errorHandler);
         }
 
         await InitializePaneAsync(pane);
@@ -3057,20 +3076,49 @@ public sealed class MainWindow : Window
     ///     Asks on the UI thread whether to overwrite an existing file, called from the copy running in the background.
     ///     Esc answers no.
     /// </summary>
-    private static Task<OverwriteAnswer> ConfirmOverwriteAsync(OverwriteRequest request, CancellationToken _)
+    private static Task<OverwriteAnswer> ConfirmOverwriteAsync(OverwriteRequest request, CancellationToken _) =>
+        AskAsync(() => TuiMessageBox.Query("Overwrite", request.Message, "_Yes", "_No", "_All") switch
+        {
+            0 => OverwriteAnswer.Yes,
+            2 => OverwriteAnswer.All,
+            _ => OverwriteAnswer.No
+        });
+
+    /// <summary>
+    ///     Asks on the UI thread whether to retry or skip an error, called from the copy running in the background. Esc
+    ///     cancels the copy.
+    /// </summary>
+    private static Task<CopyErrorAnswer> AskCopyErrorAsync(CopyErrorRequest request, CancellationToken _) =>
+        AskAsync(() => TuiMessageBox.ErrorQuery("Error", request.Message, "_Retry", "_Skip", "Skip _all", "_Cancel")
+            switch
+            {
+                0 => CopyErrorAnswer.Retry,
+                1 => CopyErrorAnswer.Skip,
+                2 => CopyErrorAnswer.SkipAll,
+                _ => CopyErrorAnswer.Cancel
+            });
+
+    /// <summary>
+    ///     Shows the errors skipped while copying or moving, also when it was cancelled afterwards. They are already
+    ///     logged.
+    /// </summary>
+    private static void ShowSkippedErrors(CopyErrorHandler errorHandler)
     {
-        var answer = new TaskCompletionSource<OverwriteAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (errorHandler.Summary is { } summary)
+        {
+            ErrorBox.ShowNotice(summary);
+        }
+    }
+
+    /// <summary>Runs a message box on the UI thread and returns its answer to the thread asking.</summary>
+    private static Task<T> AskAsync<T>(Func<T> ask)
+    {
+        var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         UiThread.Post(() =>
         {
             try
             {
-                var button = TuiMessageBox.Query("Overwrite", request.Message, "_Yes", "_No", "_All");
-                answer.SetResult(button switch
-                {
-                    0 => OverwriteAnswer.Yes,
-                    2 => OverwriteAnswer.All,
-                    _ => OverwriteAnswer.No
-                });
+                answer.SetResult(ask());
             }
             catch (Exception exception)
             {

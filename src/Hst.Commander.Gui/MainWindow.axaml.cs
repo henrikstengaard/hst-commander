@@ -1417,7 +1417,7 @@ public partial class MainWindow : Window
     {
         var entries = pane.NavigationContext.GetVolumeCreatorEntries();
         pane.StopIcons();
-        var progressDialog = new CopyProgressDialog((progress, _, cancellationToken) =>
+        var progressDialog = new CopyProgressDialog((progress, _, _, cancellationToken) =>
             pane.NavigationContext.CreateVolumeAsync(creator, input.FileName, input.Values, entries, progress,
                 cancellationToken), "Create");
         await progressDialog.ShowDialog(this);
@@ -1505,15 +1505,20 @@ public partial class MainWindow : Window
             return;
         }
 
-        var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, cancellationToken) =>
+        var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, errorHandler, cancellationToken) =>
             pane.NavigationContext.CopyAsync(entries, otherPane.NavigationContext, request.Destination,
-                request.Filter, progress, confirmOverwrite, cancellationToken));
+                request.Filter, progress, confirmOverwrite, errorHandler, cancellationToken));
         await progressDialog.ShowDialog(this);
 
         switch (progressDialog.Exception)
         {
             case null:
-                pane.NavigationContext.ClearMarks();
+                // the marks are kept when errors were skipped, so the entries can be copied again
+                if (progressDialog.ErrorHandler.SkippedErrors.Count == 0)
+                {
+                    pane.NavigationContext.ClearMarks();
+                }
+
                 break;
             case OperationCanceledException:
                 break;
@@ -1522,8 +1527,21 @@ public partial class MainWindow : Window
                 break;
         }
 
+        await ShowSkippedErrorsAsync(progressDialog);
         await RefreshPanesAsync(pane, otherPane);
         pane.FocusEntries();
+    }
+
+    /// <summary>
+    ///     Shows the errors skipped while copying or moving, also when it was cancelled afterwards. They are already
+    ///     logged.
+    /// </summary>
+    private async Task ShowSkippedErrorsAsync(CopyProgressDialog progressDialog)
+    {
+        if (progressDialog.ErrorHandler.Summary is { } summary)
+        {
+            await ErrorDialog.Notice(summary).ShowDialog(this);
+        }
     }
 
     /// <summary>Lists the entries of a pane and of the other pane again, once when they are the same pane.</summary>
@@ -1598,15 +1616,20 @@ public partial class MainWindow : Window
             return;
         }
 
-        var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, cancellationToken) =>
+        var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, errorHandler, cancellationToken) =>
             pane.NavigationContext.MoveAsync(entries, otherPane.NavigationContext, request.Destination,
-                request.Filter, progress, confirmOverwrite, cancellationToken), "Move");
+                request.Filter, progress, confirmOverwrite, errorHandler, cancellationToken), "Move");
         await progressDialog.ShowDialog(this);
 
         switch (progressDialog.Exception)
         {
             case null:
-                pane.NavigationContext.ClearMarks();
+                // the marks are kept when errors were skipped, so the entries can be moved again
+                if (progressDialog.ErrorHandler.SkippedErrors.Count == 0)
+                {
+                    pane.NavigationContext.ClearMarks();
+                }
+
                 break;
             case OperationCanceledException:
                 break;
@@ -1615,6 +1638,7 @@ public partial class MainWindow : Window
                 break;
         }
 
+        await ShowSkippedErrorsAsync(progressDialog);
         await RefreshPanesAsync(pane, otherPane);
         pane.FocusEntries();
     }
@@ -1674,16 +1698,18 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, cancellationToken) => isMove
+            var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, errorHandler, cancellationToken) => isMove
                 ? dropped.MoveAsync(targetPane.NavigationContext, request.Destination, request.Filter, progress,
-                    confirmOverwrite, cancellationToken)
+                    confirmOverwrite, errorHandler, cancellationToken)
                 : dropped.CopyAsync(targetPane.NavigationContext, request.Destination, request.Filter, progress,
-                    confirmOverwrite, cancellationToken), title);
+                    confirmOverwrite, errorHandler, cancellationToken), title);
             await progressDialog.ShowDialog(this);
             if (progressDialog.Exception is { } exception and not OperationCanceledException)
             {
                 await ShowErrorAsync(exception);
             }
+
+            await ShowSkippedErrorsAsync(progressDialog);
         }
 
         // the other pane may show the location dropped in or the one moved from
@@ -1828,8 +1854,8 @@ public partial class MainWindow : Window
 
         using (source)
         {
-            var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, cancellationToken) =>
-                source.PasteAsync(pane.NavigationContext, progress, confirmOverwrite, cancellationToken), source.Title);
+            var progressDialog = new CopyProgressDialog((progress, confirmOverwrite, errorHandler, cancellationToken) =>
+                source.PasteAsync(pane.NavigationContext, progress, confirmOverwrite, errorHandler, cancellationToken), source.Title);
             await progressDialog.ShowDialog(this);
             switch (progressDialog.Exception)
             {
@@ -1846,6 +1872,8 @@ public partial class MainWindow : Window
                     await ShowErrorAsync(progressDialog.Exception);
                     break;
             }
+
+            await ShowSkippedErrorsAsync(progressDialog);
         }
 
         await RefreshPanesAsync(pane, otherPane);

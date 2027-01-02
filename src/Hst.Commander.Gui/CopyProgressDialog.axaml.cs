@@ -8,7 +8,7 @@ namespace Hst.Commander.Gui;
 /// <summary>
 ///     Modal dialog running a copy or move in the background and showing its progress with progress bars for the current file
 ///     and in total, the copy speed and estimated time left. Existing files are confirmed with
-///     <see cref="OverwriteDialog" />. Cancel (or closing the window) cancels the copy; the dialog closes when the
+///     <see cref="OverwriteDialog" /> and errors are retried or skipped with <see cref="CopyErrorDialog" />. Cancel (or closing the window) cancels the copy; the dialog closes when the
 ///     copy has stopped and <see cref="Exception" /> holds the error, if any.
 /// </summary>
 public partial class CopyProgressDialog : Window
@@ -19,20 +19,22 @@ public partial class CopyProgressDialog : Window
     /// <summary>Progress shown on the taskbar button (Windows) or Dock tile (macOS) while the dialog is open.</summary>
     private TaskbarProgressReporter? _taskbar;
 
-    public CopyProgressDialog() : this((_, _, _) => Task.CompletedTask)
+    public CopyProgressDialog() : this((_, _, _, _) => Task.CompletedTask)
     {
     }
 
     /// <param name="copy">
-    ///     Copy (or move) to run with the progress, the overwrite confirmation and the cancellation token of the dialog.
+    ///     Copy (or move) to run with the progress, the overwrite confirmation, the error handler and the cancellation token of
+    ///     the dialog.
     /// </param>
     /// <param name="title">Title of the dialog, e.g. "Move".</param>
     public CopyProgressDialog(
         Func<IProgress<CopyProgress>, Func<OverwriteRequest, CancellationToken, Task<OverwriteAnswer>>,
-            CancellationToken, Task> copy, string title = "Copy")
+            CopyErrorHandler, CancellationToken, Task> copy, string title = "Copy")
     {
         InitializeComponent();
 
+        ErrorHandler = new CopyErrorHandler(AskErrorAsync);
         Title = title;
         CancelButton.Click += (_, _) => Cancel();
         Closing += (_, e) =>
@@ -55,7 +57,8 @@ public partial class CopyProgressDialog : Window
             var cancellationToken = _cancellationTokenSource.Token;
             try
             {
-                await Task.Run(() => copy(progress, ConfirmOverwriteAsync, cancellationToken), cancellationToken);
+                await Task.Run(() => copy(progress, ConfirmOverwriteAsync, ErrorHandler, cancellationToken),
+                    cancellationToken);
             }
             catch (Exception exception)
             {
@@ -70,6 +73,14 @@ public partial class CopyProgressDialog : Window
 
     /// <summary>Exception the copy failed with or was cancelled with, null when the copy succeeded.</summary>
     public Exception? Exception { get; private set; }
+
+    /// <summary>Asks about errors and keeps those skipped, to show when the copy is done.</summary>
+    public CopyErrorHandler ErrorHandler { get; }
+
+    /// <summary>Asks on the UI thread whether to retry or skip an error. Closing the dialog cancels the copy.</summary>
+    private Task<CopyErrorAnswer> AskErrorAsync(CopyErrorRequest request, CancellationToken _) =>
+        Dispatcher.UIThread.InvokeAsync(async () =>
+            await new CopyErrorDialog(request.Message).ShowDialog<CopyErrorAnswer?>(this) ?? CopyErrorAnswer.Cancel);
 
     /// <summary>Asks on the UI thread whether to overwrite an existing file. Closing the dialog answers no.</summary>
     private Task<OverwriteAnswer> ConfirmOverwriteAsync(OverwriteRequest request, CancellationToken _) =>

@@ -2189,12 +2189,13 @@ public sealed class NavigationContext : IDisposable
     ///     inside an image. Otherwise the destination is a local directory; a relative path is relative to the current
     ///     local directory and a missing directory is created. A single file copied to a path that isn't a directory
     ///     is copied with that name. Existing files are overwritten only when <paramref name="confirmOverwrite" />
-    ///     answers yes or all (or is null).
+    ///     answers yes or all (or is null). What fails is retried or skipped by <paramref name="errorHandler" />; without
+    ///     one the first error stops the copy.
     /// </summary>
     public async Task CopyAsync(IReadOnlyCollection<IEntry> entries, NavigationContext destinationContext,
         string destinationPath, string filter, IProgress<CopyProgress>? progress = null,
         Func<OverwriteRequest, CancellationToken, Task<OverwriteAnswer>>? confirmOverwrite = null,
-        CancellationToken cancellationToken = default)
+        CopyErrorHandler? errorHandler = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(destinationContext);
@@ -2208,7 +2209,8 @@ public sealed class NavigationContext : IDisposable
             var operationProgress = CreateOperationProgress(progress);
             await RunCommittingAsync([destination], operationProgress?.DiskWrite, () =>
                 source.Volume.CopyToAsync(entries, destination.Volume,
-                    new CopyOptions(filter, targetName, confirmOverwrite, UaeMetadata), operationProgress,
+                    new CopyOptions(filter, targetName, confirmOverwrite, UaeMetadata, errorHandler),
+                    operationProgress,
                     cancellationToken));
         }
     }
@@ -3245,12 +3247,12 @@ public sealed class NavigationContext : IDisposable
     ///     instead. Entries are moved by renaming them when the source and destination are on the same local drive,
     ///     the filter matches all items and the destination has no entry with the name; otherwise they are copied and
     ///     deleted from the source (see <see cref="VolumeMove.MoveToAsync" />), asking
-    ///     <paramref name="confirmOverwrite" /> before overwriting existing files.
+    ///     <paramref name="confirmOverwrite" /> before overwriting existing files. Errors are handled like copying.
     /// </summary>
     public async Task MoveAsync(IReadOnlyCollection<IEntry> entries, NavigationContext destinationContext,
         string destinationPath, string filter, IProgress<CopyProgress>? progress = null,
         Func<OverwriteRequest, CancellationToken, Task<OverwriteAnswer>>? confirmOverwrite = null,
-        CancellationToken cancellationToken = default)
+        CopyErrorHandler? errorHandler = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(destinationContext);
@@ -3276,11 +3278,12 @@ public sealed class NavigationContext : IDisposable
             await RunCommittingAsync([destination, source], operationProgress?.DiskWrite, async () =>
             {
                 var remainingEntries = await MoveOnSameDriveAsync(source, entries, destination, filter, targetName,
-                    operationProgress, cancellationToken);
+                    operationProgress, errorHandler, cancellationToken);
                 if (remainingEntries.Count > 0)
                 {
                     await source.Volume.MoveToAsync(remainingEntries, destination.Volume,
-                        new CopyOptions(filter, targetName, confirmOverwrite, UaeMetadata), operationProgress,
+                        new CopyOptions(filter, targetName, confirmOverwrite, UaeMetadata, errorHandler),
+                    operationProgress,
                         cancellationToken);
                 }
             });
@@ -3297,7 +3300,7 @@ public sealed class NavigationContext : IDisposable
     /// </summary>
     private async Task<IReadOnlyList<IEntry>> MoveOnSameDriveAsync(VolumeLocation source,
         IReadOnlyCollection<IEntry> entries, VolumeLocation destination, string filter, string? targetName,
-        IProgress<CopyProgress>? progress, CancellationToken cancellationToken)
+        IProgress<CopyProgress>? progress, CopyErrorHandler? errorHandler, CancellationToken cancellationToken)
     {
         if (source.Volume is not LocalVolume || destination.Volume is not LocalVolume ||
             !(string.IsNullOrWhiteSpace(filter) || filter.Trim() is EntryFilter.All or "*.*") ||
@@ -3339,16 +3342,22 @@ public sealed class NavigationContext : IDisposable
 
                 progress?.Report(new CopyProgress(entry.Name, 0, 0, 0, 0, movedEntries.Count, entries.Count, 0,
                     null));
-                if (entry.Type == EntryType.Container)
-                {
-                    Directory.Move(sourcePath, destinationPath);
-                }
-                else
-                {
-                    File.Move(sourcePath, destinationPath);
-                }
+                if (await CopyErrorHandler.TryAsync(errorHandler, entry.Name, "Moving", () =>
+                    {
+                        if (entry.Type == EntryType.Container)
+                        {
+                            Directory.Move(sourcePath, destinationPath);
+                        }
+                        else
+                        {
+                            File.Move(sourcePath, destinationPath);
+                        }
 
-                movedEntries.Add(entry);
+                        return Task.CompletedTask;
+                    }, cancellationToken))
+                {
+                    movedEntries.Add(entry);
+                }
             }
         }
         catch when (!sourceMetadata.IsEmpty)

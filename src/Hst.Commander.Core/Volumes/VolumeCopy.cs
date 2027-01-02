@@ -16,11 +16,15 @@ namespace Hst.Commander.Core.Volumes;
 /// <see cref="IVolume.SupportsAmigaMetadata" />) to one that doesn't, e.g. from an Amiga disk to a local directory.
 /// <see cref="UaeMetadataFormat.None" /> doesn't handle UAE metadata: it isn't read or copied with entries.
 /// </param>
+/// <param name="ErrorHandler">
+/// Asks whether to retry or skip what fails and keeps the errors skipped. Null stops at the first error and throws it.
+/// </param>
 public record CopyOptions(
     string Filter = EntryFilter.All,
     string? TargetName = null,
     Func<OverwriteRequest, CancellationToken, Task<OverwriteAnswer>>? ConfirmOverwrite = null,
-    UaeMetadataFormat UaeMetadata = UaeMetadataFormat.UaeFsDb);
+    UaeMetadataFormat UaeMetadata = UaeMetadataFormat.UaeFsDb,
+    CopyErrorHandler? ErrorHandler = null);
 
 /// <summary>
 /// Copies entries from one volume to another using the stream and container methods of <see cref="IVolume" />,
@@ -29,12 +33,16 @@ public record CopyOptions(
 public static class VolumeCopy
 {
     private const int BufferSize = 1024 * 1024;
+    private const string SetMetadataAction = "Setting the attributes and date of";
+    private const string DeleteSourceAction = "Deleting the moved";
     private static readonly TimeSpan ReportInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
     /// Copies entries in the current directory of the source volume to the current directory of the destination
     /// volume. Containers are copied recursively and merged with existing containers. Existing items are overwritten
     /// when <see cref="CopyOptions.ConfirmOverwrite" /> answers yes or all (or isn't set) and skipped otherwise.
+    /// What fails is retried or skipped by the answer of <see cref="CopyOptions.ErrorHandler" /> (without one the first
+    /// error stops the copy): a container that can't be read or created is skipped with everything in it.
     /// An item partially copied when the copy is cancelled or fails is deleted. Modified dates of copied items and
     /// containers are preserved; containers get their dates last, as copying into them changes them. Both volumes
     /// are changed back to
@@ -58,7 +66,8 @@ public static class VolumeCopy
     /// <summary>
     /// Copies entries like <see cref="CopyToAsync" />. With <paramref name="deleteSource" /> (used by
     /// <see cref="VolumeMove" />), each item is deleted from the source once it is copied and each container once it
-    /// is empty, so items skipped or not matching the filter are kept with their containers. UAE metadata of moved
+    /// is empty, so items skipped or not matching the filter are kept with their containers. Entries whose metadata or
+    /// date couldn't be set in the destination are kept in the source too. UAE metadata of moved
     /// entries is removed from the source.
     /// </summary>
     internal static async Task TransferAsync(IVolume source, IEnumerable<IEntry> entries, IVolume destination,
@@ -86,7 +95,7 @@ public static class VolumeCopy
         foreach (var entry in entries)
         {
             await AddCopyItemsAsync(source, [], entry, filter, metadata, readsUae, sourceMetadata, items,
-                cancellationToken);
+                options.ErrorHandler, cancellationToken);
         }
 
         items = OrderByReadOrder(items);
@@ -100,83 +109,134 @@ public static class VolumeCopy
         var destinationDirectories = new Dictionary<string, IReadOnlyList<string>> { [GetKey([])] = [] };
         var writers = new Dictionary<string, (IReadOnlyList<string> Directory, UaeMetadataWriter Writer)>();
 
+        var copyAction = deleteSource ? "Moving" : "Copying";
+
         try
         {
             foreach (var item in items)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await ChangeDirectoryAsync(source, sourceDirectory, item.Directory, cancellationToken);
-                var itemDestinationDirectory = destinationDirectories[GetKey(item.Directory)];
-                await ChangeDirectoryAsync(destination, destinationDirectory, itemDestinationDirectory,
-                    cancellationToken);
+                if (!destinationDirectories.TryGetValue(GetKey(item.Directory), out var itemDestinationDirectory))
+                {
+                    // the container wasn't created in the destination, so everything in it is skipped
+                    SkipItem(item);
+                    continue;
+                }
 
                 var amigaName = item.Directory.Count == 0 && options.TargetName != null
                     ? options.TargetName
                     : item.AmigaName ?? item.Entry.Name;
-                // entries without metadata copied between volumes not storing Amiga metadata keep their names; entries
-                // can have Amiga metadata in a volume not storing it for all entries, e.g. in a zip archive
-                var writer = metadataMode == MetadataMode.WriteUae ||
-                             (metadataMode == MetadataMode.CopyUae && item.AmigaName != null) ||
-                             (metadataMode is MetadataMode.CopyUae or MetadataMode.None &&
-                              item.Entry.AmigaMetadata != null)
-                    ? await GetWriterAsync(destination, itemDestinationDirectory, options.UaeMetadata, writers,
-                        cancellationToken)
-                    : null;
+                UaeMetadataWriter? writer = null;
+                IEntry? existingEntry = null;
+                if (!await TryAsync(item, copyAction, async () =>
+                    {
+                        await ChangeDirectoryAsync(source, sourceDirectory, item.Directory, cancellationToken);
+                        await ChangeDirectoryAsync(destination, destinationDirectory, itemDestinationDirectory,
+                            cancellationToken);
+
+                        // entries without metadata copied between volumes not storing Amiga metadata keep their names;
+                        // entries can have Amiga metadata in a volume not storing it for all entries, e.g. in a zip
+                        // archive
+                        writer = metadataMode == MetadataMode.WriteUae ||
+                                 (metadataMode == MetadataMode.CopyUae && item.AmigaName != null) ||
+                                 (metadataMode is MetadataMode.CopyUae or MetadataMode.None &&
+                                  item.Entry.AmigaMetadata != null)
+                            ? await GetWriterAsync(destination, itemDestinationDirectory, options.UaeMetadata,
+                                writers, cancellationToken)
+                            : null;
+                    }))
+                {
+                    SkipItem(item);
+                    continue;
+                }
+
+                // only once, as the writer may make a new name each time
                 var targetName = writer?.GetName(amigaName) ?? amigaName;
                 item.DestinationName = targetName;
 
                 if (item.Entry.Type == EntryType.Container)
                 {
-                    await destination.CreateContainer(targetName, cancellationToken);
+                    if (!await TryAsync(item, "Creating the directory",
+                            () => destination.CreateContainer(targetName, cancellationToken)))
+                    {
+                        continue;
+                    }
+
                     destinationDirectories[GetKey([..item.Directory, item.Entry.Name])] =
                         [..itemDestinationDirectory, targetName];
                     if (writer != null)
                     {
-                        await writer.SetAsync(destination, amigaName, targetName, item.Metadata,
-                            item.Entry.ModifiedDate, cancellationToken);
+                        item.IsIncomplete = !await TryAsync(item, SetMetadataAction, () => writer.SetAsync(destination,
+                            amigaName, targetName, item.Metadata, item.Entry.ModifiedDate, cancellationToken));
                     }
 
                     continue;
                 }
 
-                if (!overwriteAll && options.ConfirmOverwrite != null &&
-                    await existingEntries.GetAsync(itemDestinationDirectory, targetName, cancellationToken) is
-                        { } existingEntry)
+                if (!overwriteAll && options.ConfirmOverwrite != null)
                 {
-                    state.Pause();
-                    var answer = await options.ConfirmOverwrite(
-                        new OverwriteRequest(targetName, item.Entry, existingEntry), cancellationToken);
-                    state.Resume();
-
-                    if (answer == OverwriteAnswer.No)
+                    if (!await TryAsync(item, copyAction, async () => existingEntry =
+                            await existingEntries.GetAsync(itemDestinationDirectory, targetName, cancellationToken)))
                     {
-                        state.SkipItem(item);
+                        SkipItem(item);
                         continue;
                     }
 
-                    overwriteAll = answer == OverwriteAnswer.All;
+                    if (existingEntry != null)
+                    {
+                        state.Pause();
+                        var answer = await options.ConfirmOverwrite(
+                            new OverwriteRequest(targetName, item.Entry, existingEntry), cancellationToken);
+                        state.Resume();
+
+                        if (answer == OverwriteAnswer.No)
+                        {
+                            SkipItem(item);
+                            continue;
+                        }
+
+                        overwriteAll = answer == OverwriteAnswer.All;
+                    }
                 }
 
-                await CopyItemAsync(source, destination, item, targetName, state, cancellationToken);
-                if (writer != null)
+                if (!await TryAsync(item, copyAction,
+                        () => CopyItemAsync(source, destination, item, targetName, state, cancellationToken)))
                 {
-                    await writer.SetAsync(destination, amigaName, targetName, item.Metadata, item.Entry.ModifiedDate,
-                        cancellationToken);
-                }
-                else
-                {
-                    await SetAmigaMetadataAsync(destination, targetName, item, metadataMode, cancellationToken);
+                    SkipItem(item);
+                    continue;
                 }
 
-                await SetModifiedDateAsync(destination, targetName, item.Entry, cancellationToken);
+                state.CompleteItem();
+
+                // the copied item is kept when its metadata or date can't be set, and a moved one in the source too
+                if (!await TryAsync(item, SetMetadataAction, async () =>
+                    {
+                        if (writer != null)
+                        {
+                            await writer.SetAsync(destination, amigaName, targetName, item.Metadata,
+                                item.Entry.ModifiedDate, cancellationToken);
+                        }
+                        else
+                        {
+                            await SetAmigaMetadataAsync(destination, targetName, item, metadataMode,
+                                cancellationToken);
+                        }
+
+                        await SetModifiedDateAsync(destination, targetName, item.Entry, cancellationToken);
+                    }))
+                {
+                    continue;
+                }
+
                 if (deleteSource)
                 {
-                    await source.Delete(item.Entry.Name, cancellationToken);
+                    await TryAsync(item, DeleteSourceAction,
+                        () => source.Delete(item.Entry.Name, cancellationToken));
                 }
             }
 
             // the "_UAEFSDB.___" files are written before the dates of the containers, as writing changes them
-            await FlushWritersAsync(destination, destinationDirectory, writers, cancellationToken);
+            await FlushWritersAsync(destination, destinationDirectory, writers, TryPathAsync, cancellationToken);
         }
         catch
         {
@@ -188,23 +248,41 @@ public static class VolumeCopy
         // containers are in the order they are created, so in reverse their entries come before them
         foreach (var item in items.Where(item => item.Entry.Type == EntryType.Container).Reverse())
         {
-            await ChangeDirectoryAsync(destination, destinationDirectory,
-                destinationDirectories[GetKey(item.Directory)], cancellationToken);
-            await SetAmigaMetadataAsync(destination, item.DestinationName, item, metadataMode, cancellationToken);
-            await SetModifiedDateAsync(destination, item.DestinationName, item.Entry, cancellationToken);
-            if (deleteSource)
+            List<string> containerDirectory = [..item.Directory, item.Entry.Name];
+            if (!destinationDirectories.ContainsKey(GetKey(containerDirectory)))
             {
+                continue;
+            }
+
+            if (!await TryAsync(item, SetMetadataAction, async () =>
+                {
+                    await ChangeDirectoryAsync(destination, destinationDirectory,
+                        destinationDirectories[GetKey(item.Directory)], cancellationToken);
+                    await SetAmigaMetadataAsync(destination, item.DestinationName, item, metadataMode,
+                        cancellationToken);
+                    await SetModifiedDateAsync(destination, item.DestinationName, item.Entry, cancellationToken);
+                }) || item.IsIncomplete || !deleteSource)
+            {
+                continue;
+            }
+
+            await TryAsync(item, DeleteSourceAction, async () =>
+            {
+                await ChangeDirectoryAsync(source, sourceDirectory, containerDirectory, cancellationToken);
+
                 // the metadata of moved entries is removed first, so the container is empty
-                List<string> containerDirectory = [..item.Directory, item.Entry.Name];
                 if (sourceMetadata.TryGetValue(GetKey(containerDirectory), out var containerMetadata))
                 {
-                    await ChangeDirectoryAsync(source, sourceDirectory, containerDirectory, cancellationToken);
                     await UaeMetadataReader.RemoveMissingAsync(source, containerMetadata, cancellationToken);
                 }
 
+                var isEmpty = !await source.ListEntries(cancellationToken).AnyAsync(cancellationToken);
                 await ChangeDirectoryAsync(source, sourceDirectory, item.Directory, cancellationToken);
-                await DeleteIfEmptyAsync(source, item.Entry.Name, cancellationToken);
-            }
+                if (isEmpty)
+                {
+                    await source.Delete(item.Entry.Name, cancellationToken);
+                }
+            });
         }
 
         await ChangeDirectoryAsync(source, sourceDirectory, [], cancellationToken);
@@ -215,6 +293,34 @@ public static class VolumeCopy
 
         await ChangeDirectoryAsync(destination, destinationDirectory, [], cancellationToken);
         state.Report(force: true);
+        return;
+
+        void SkipItem(CopyItem item)
+        {
+            if (item.Entry.Type == EntryType.Item)
+            {
+                state.SkipItem(item);
+            }
+        }
+
+        Task<bool> TryAsync(CopyItem item, string action, Func<Task> run) =>
+            TryPathAsync(GetPath([..item.Directory, item.Entry.Name]), action, run);
+
+        // the time the user takes to answer isn't used for the speed and estimated time left
+        Task<bool> TryPathAsync(string path, string action, Func<Task> run) =>
+            CopyErrorHandler.TryAsync(options.ErrorHandler, path, action, async () =>
+            {
+                state.Resume();
+                try
+                {
+                    await run();
+                }
+                catch
+                {
+                    state.Pause();
+                    throw;
+                }
+            }, cancellationToken);
     }
 
     /// <summary>How Amiga names, protection bits and comments are copied, by the volumes storing them or not.</summary>
@@ -258,15 +364,20 @@ public static class VolumeCopy
     /// <summary>Key of a directory relative to the directory the copy started in.</summary>
     private static string GetKey(IEnumerable<string> directory) => string.Join('\0', directory);
 
+    /// <summary>Path of an entry relative to the directory the copy started in, shown with errors.</summary>
+    private static string GetPath(IEnumerable<string> pathComponents) =>
+        string.Join(Path.DirectorySeparatorChar, pathComponents);
+
     /// <summary>
     /// Adds the entry to copy and, for containers, the entries within it. Containers are added before their
     /// entries, so they are created before entries are copied into them. The entries get their Amiga names,
     /// protection bits and comments from the UAE metadata of their directory, whose metadata files are skipped; with
-    /// <paramref name="readMetadata" />, the UAE metadata of each container is read.
+    /// <paramref name="readMetadata" />, the UAE metadata of each container is read. A container that can't be read and
+    /// is skipped isn't added.
     /// </summary>
     private static async Task AddCopyItemsAsync(IVolume source, IReadOnlyList<string> directory, IEntry entry,
         EntryFilter filter, UaeDirectoryMetadata metadata, bool readMetadata,
-        Dictionary<string, UaeDirectoryMetadata> sourceMetadata, List<CopyItem> items,
+        Dictionary<string, UaeDirectoryMetadata> sourceMetadata, List<CopyItem> items, CopyErrorHandler? errorHandler,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -289,25 +400,40 @@ public static class VolumeCopy
             return;
         }
 
-        items.Add(item);
-
-        await source.ChangeDirectory([entry.Name], cancellationToken);
-        var childEntries = await source.ListEntries(cancellationToken).ToListAsync(cancellationToken);
         var childDirectory = directory.Append(entry.Name).ToList();
+        List<IEntry> childEntries = [];
         var childMetadata = UaeDirectoryMetadata.Empty;
-        if (readMetadata)
-        {
-            childMetadata = await UaeMetadataReader.ReadAsync(source, childEntries, true, cancellationToken);
-            if (!childMetadata.IsEmpty)
+        if (!await CopyErrorHandler.TryAsync(errorHandler, GetPath(childDirectory), "Reading the directory", async () =>
             {
-                sourceMetadata[GetKey(childDirectory)] = childMetadata;
-            }
+                await source.ChangeDirectory([entry.Name], cancellationToken);
+                try
+                {
+                    childEntries = await source.ListEntries(cancellationToken).ToListAsync(cancellationToken);
+                    childMetadata = readMetadata
+                        ? await UaeMetadataReader.ReadAsync(source, childEntries, true, cancellationToken)
+                        : UaeDirectoryMetadata.Empty;
+                }
+                catch
+                {
+                    // back where it was before asking, so the directory can be read again or skipped
+                    await source.ChangeDirectory([Paths.Parent], CancellationToken.None);
+                    throw;
+                }
+            }, cancellationToken))
+        {
+            return;
+        }
+
+        items.Add(item);
+        if (!childMetadata.IsEmpty)
+        {
+            sourceMetadata[GetKey(childDirectory)] = childMetadata;
         }
 
         foreach (var childEntry in childEntries)
         {
             await AddCopyItemsAsync(source, childDirectory, childEntry, filter, childMetadata, readMetadata,
-                sourceMetadata, items, cancellationToken);
+                sourceMetadata, items, errorHandler, cancellationToken);
         }
 
         await source.ChangeDirectory([Paths.Parent], cancellationToken);
@@ -365,12 +491,15 @@ public static class VolumeCopy
 
     private static async Task FlushWritersAsync(IVolume destination, List<string> destinationDirectory,
         Dictionary<string, (IReadOnlyList<string> Directory, UaeMetadataWriter Writer)> writers,
-        CancellationToken cancellationToken)
+        Func<string, string, Func<Task>, Task<bool>> tryAsync, CancellationToken cancellationToken)
     {
         foreach (var (directory, writer) in writers.Values)
         {
-            await ChangeDirectoryAsync(destination, destinationDirectory, directory, cancellationToken);
-            await writer.FlushAsync(destination, cancellationToken);
+            await tryAsync(GetPath([..directory, writer.FsDbFileName]), "Writing", async () =>
+            {
+                await ChangeDirectoryAsync(destination, destinationDirectory, directory, cancellationToken);
+                await writer.FlushAsync(destination, cancellationToken);
+            });
         }
     }
 
@@ -379,7 +508,11 @@ public static class VolumeCopy
     {
         try
         {
-            await FlushWritersAsync(destination, destinationDirectory, writers, CancellationToken.None);
+            await FlushWritersAsync(destination, destinationDirectory, writers, async (_, _, run) =>
+            {
+                await run();
+                return true;
+            }, CancellationToken.None);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                               or NotSupportedException)
@@ -409,12 +542,12 @@ public static class VolumeCopy
         }
         catch
         {
+            state.RevertItem();
+
             // the stream is closed before deleting, so the partially copied item isn't locked
             await DeletePartialItemAsync(destination, targetName);
             throw;
         }
-
-        state.CompleteItem();
     }
 
     /// <summary>
@@ -438,18 +571,6 @@ public static class VolumeCopy
         }
     }
 
-    /// <summary>Deletes a container in the current directory when it is empty.</summary>
-    private static async Task DeleteIfEmptyAsync(IVolume volume, string name, CancellationToken cancellationToken)
-    {
-        await volume.ChangeDirectory([name], cancellationToken);
-        var isEmpty = !await volume.ListEntries(cancellationToken).AnyAsync(cancellationToken);
-        await volume.ChangeDirectory([Paths.Parent], cancellationToken);
-        if (isEmpty)
-        {
-            await volume.Delete(name, cancellationToken);
-        }
-    }
-
     private static async Task DeletePartialItemAsync(IVolume destination, string name)
     {
         try
@@ -465,8 +586,9 @@ public static class VolumeCopy
 
     /// <summary>
     /// Changes directory of a volume from the current to the target directory, both relative to the directory the
-    /// copy started in, by going up to their common parent and down into the target. Also used by
-    /// <see cref="VolumeDelete" />.
+    /// copy started in, by going up to their common parent and down into the target. One directory is changed at a
+    /// time, so <paramref name="currentDirectory" /> is where the volume is when changing directory fails, as the copy
+    /// may continue after an error. Also used by <see cref="VolumeDelete" />.
     /// </summary>
     internal static async Task ChangeDirectoryAsync(IVolume volume, List<string> currentDirectory,
         IReadOnlyList<string> targetDirectory, CancellationToken cancellationToken)
@@ -478,24 +600,18 @@ public static class VolumeCopy
             commonLength++;
         }
 
-        if (commonLength == currentDirectory.Count && commonLength == targetDirectory.Count)
+        while (currentDirectory.Count > commonLength)
         {
-            return;
+            await volume.ChangeDirectory([Paths.Parent], cancellationToken);
+            currentDirectory.RemoveAt(currentDirectory.Count - 1);
         }
 
-        if (currentDirectory.Count > commonLength)
+        while (currentDirectory.Count < targetDirectory.Count)
         {
-            await volume.ChangeDirectory(Enumerable.Repeat(Paths.Parent, currentDirectory.Count - commonLength),
-                cancellationToken);
+            var name = targetDirectory[currentDirectory.Count];
+            await volume.ChangeDirectory([name], cancellationToken);
+            currentDirectory.Add(name);
         }
-
-        if (targetDirectory.Count > commonLength)
-        {
-            await volume.ChangeDirectory(targetDirectory.Skip(commonLength).ToList(), cancellationToken);
-        }
-
-        currentDirectory.Clear();
-        currentDirectory.AddRange(targetDirectory);
     }
 
     /// <summary>
@@ -516,6 +632,7 @@ public static class VolumeCopy
             var directoryKey = string.Join('\0', directory);
             if (_directory != directoryKey)
             {
+                _directory = null;
                 _entries = new Dictionary<string, IEntry>(NameComparer);
                 await foreach (var entry in destination.ListEntries(cancellationToken))
                 {
@@ -543,6 +660,12 @@ public static class VolumeCopy
 
         /// <summary>Name in the destination, set when it is copied.</summary>
         public string DestinationName { get; set; } = entry.Name;
+
+        /// <summary>
+        /// True when the metadata of a container couldn't be written and was skipped, so a moved container is kept in
+        /// the source.
+        /// </summary>
+        public bool IsIncomplete { get; set; }
 
         /// <summary>Position of an item in the order the source stores data (see <see cref="IVolume.GetReadOrder" />).</summary>
         public long? ReadOrder { get; set; }
@@ -588,7 +711,14 @@ public static class VolumeCopy
             Report(force: true);
         }
 
-        /// <summary>Removes an item that isn't overwritten from the totals.</summary>
+        /// <summary>Removes the copied bytes of an item that failed, as it's copied from the start again or skipped.</summary>
+        public void RevertItem()
+        {
+            _copiedBytes -= _currentBytes;
+            _currentBytes = 0;
+        }
+
+        /// <summary>Removes an item that isn't overwritten or is skipped after an error from the totals.</summary>
         public void SkipItem(CopyItem item)
         {
             _totalBytes -= Math.Max(0, item.Entry.Size ?? 0);
