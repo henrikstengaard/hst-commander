@@ -52,6 +52,7 @@ public static class CommandPalette
         new(CommandsGroup, "Search", CommanderActions.Search, "Ctrl+S"),
         new(CommandsGroup, "Quick search", CommanderActions.QuickSearch, "Ctrl+F"),
         new(CommandsGroup, "Command line", CommanderActions.CommandLine, "Ctrl+T"),
+        new(CommandsGroup, "File operations", CommanderActions.Operations, "Ctrl+K"),
         new(HelpGroup, "About", CommanderActions.About, null)
     ];
 

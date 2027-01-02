@@ -37,6 +37,7 @@ public static class CommanderActions
     public const string Search = "Search";
     public const string QuickSearch = "QuickSearch";
     public const string CommandLine = "CommandLine";
+    public const string Operations = "Operations";
     public const string Settings = "Settings";
     public const string RestartElevated = "RestartElevated";
     public const string About = "About";
@@ -76,6 +77,7 @@ public static class CommanderActions
         new(Search, "Search"),
         new(QuickSearch, "Quick search"),
         new(CommandLine, "Command line"),
+        new(Operations, "File operations"),
         new(Settings, "Settings"),
         new(RestartElevated, "Restart as administrator/root"),
         new(About, "About"),

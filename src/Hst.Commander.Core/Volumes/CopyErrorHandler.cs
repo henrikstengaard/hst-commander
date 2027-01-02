@@ -47,6 +47,9 @@ public sealed class CopyErrorHandler(Func<CopyErrorRequest, CancellationToken, T
     private readonly List<SkippedCopyError> _skippedErrors = [];
     private bool _skipAll;
 
+    /// <summary>True when the user answered cancel.</summary>
+    internal bool IsCancelled { get; private set; }
+
     /// <summary>The errors skipped so far.</summary>
     public IReadOnlyList<SkippedCopyError> SkippedErrors => _skippedErrors;
 
@@ -119,6 +122,7 @@ public sealed class CopyErrorHandler(Func<CopyErrorRequest, CancellationToken, T
                     cancellationToken.ThrowIfCancellationRequested();
                     return true;
                 case CopyErrorAnswer.Cancel:
+                    IsCancelled = true;
                     throw new OperationCanceledException("Cancelled after an error", request.Exception);
                 case CopyErrorAnswer.SkipAll:
                     _skipAll = true;

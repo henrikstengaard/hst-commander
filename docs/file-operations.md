@@ -81,6 +81,26 @@ Ctrl+C, Ctrl+X and Ctrl+V (Alt+V in the TUI too, as Windows Terminal and the cla
   - The TUI only uses the clipboard of the operating system on Windows: a terminal can't put files on it elsewhere.
   - In terminals taking Ctrl+V for pasting text (Windows Terminal, the classic console), the TUI never sees Ctrl+V: when the clipboard holds files they paste their paths as text, if anything. Alt+V and the context menu paste instead.
 
+## Background operations
+
+Copies, moves, pastes and drops can run in the background, one after the other, while the panes are used for something else.
+
+- The copy and move dialogs have a **Queue** button next to OK: OK runs the operation at once with the progress dialog, Queue adds it after the operations queued before. The progress dialog has **Pause** (then Resume) and **Background**, which closes it and lets the operation continue; an operation sent to the background this way doesn't wait for the queue.
+- The state is shown at the right of the menu bar, e.g. `Copy 45%, 2 waiting` or `1 failed`. **Ctrl+K** (Commands > File operations, or clicking the state) lists the operations, with Show, Pause/Resume, Stop, Retry and Clear. A waiting operation that is paused is on hold: the ones after it run first.
+- A question (overwriting a file, or an error to retry or skip) never pops up over what the user is doing: the state shows `needs answer`, and Show asks it. Operations queued after it wait meanwhile.
+- Retry runs an operation again that failed, was stopped or skipped errors, with the same entries; a move only takes the entries still in the source.
+- Panes showing the source or destination are listed again when an operation is done, when no dialog is open, keeping the cursor on its entry.
+- Marks are cleared when an operation goes to the background, and cut files are removed from the clipboard.
+- Quitting with operations left says that they will be stopped, and waits up to 10 seconds for them to clean up. Hst Commander can't be restarted as administrator meanwhile. The queue isn't saved.
+- Deleting and creating volumes (F9) always run in their dialog.
+
+How it works:
+
+- `FileOperation` (Core) is one operation with its state, `Progress`, `Question`, `Exception` and `SkippedErrors`. It runs on the thread pool and never needs the UI thread: front-ends poll it with a timer (and on `Changed`) and answer its `Question`. `FileOperationQueue.Default` holds them and runs the queued ones one at a time.
+- `FileOperationQueue.Create` captures the locations of the panes with `NavigationContext.CaptureLocation` when the operation is made, without opening anything, so the panes can go elsewhere (also out of an image) before it runs.
+- Pausing waits between files and between blocks of a file. A file paused halfway stays open for writing, so cached writes of a shared image or physical disk aren't committed until it continues or is stopped; stopping deletes the partial file.
+- `TakeChangedPaths` gives the directories of finished operations once, for listing the panes again.
+
 ## Deleting
 
 - `VolumeDelete.DeleteAsync` scans first (entries inside a container before the container), then deletes in that order, using only `Delete` of items and empty containers. The volume is changed back to its starting directory, also when cancelled or failed. The progress has an estimated time left (`DeleteProgress.Eta`) from the average entries deleted per second, shown below the total bar.

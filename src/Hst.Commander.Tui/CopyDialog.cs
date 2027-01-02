@@ -26,9 +26,14 @@ public sealed class CopyDialog : TuiDialog
         var okButton = new Button { Text = "OK", IsDefault = true };
         okButton.Accepting += (_, e) =>
         {
-            Result = new CopyDialogResult(_destinationField.Text, _filterField.Text);
             e.Handled = true;
-            TuiApp.App.RequestStop(this);
+            Accept(false);
+        };
+        var queueButton = new Button { Text = "_Queue" };
+        queueButton.Accepting += (_, e) =>
+        {
+            e.Handled = true;
+            Accept(true);
         };
         var cancelButton = new Button { Text = "Cancel" };
         cancelButton.Accepting += (_, e) =>
@@ -39,12 +44,22 @@ public sealed class CopyDialog : TuiDialog
 
         Add(destinationLabel, _destinationField, filterLabel, _filterField);
         AddButton(okButton);
+        AddButton(queueButton);
         AddButton(cancelButton);
         Initialized += (_, _) => _destinationField.SetFocus();
     }
 
-    /// <summary>Destination and filter when OK was pressed, otherwise null.</summary>
+    private void Accept(bool isQueued)
+    {
+        Result = new CopyDialogResult(_destinationField.Text, _filterField.Text, isQueued);
+        TuiApp.App.RequestStop(this);
+    }
+
+    /// <summary>
+    ///     Destination and filter when OK or Queue (run in the background, after the operations queued before) was
+    ///     pressed, otherwise null.
+    /// </summary>
     public new CopyDialogResult? Result { get; private set; }
 }
 
-public sealed record CopyDialogResult(string Destination, string Filter);
+public sealed record CopyDialogResult(string Destination, string Filter, bool IsQueued);

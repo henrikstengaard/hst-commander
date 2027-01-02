@@ -94,6 +94,7 @@ Copy the list into the release's pull request or an issue and tick it per OS and
 
 ### Interface
 
+- [ ] Copy a large file, Pause and Resume it, then send it to the Background; queue another copy of an existing file with Queue. The menu bar shows the state, Ctrl+K lists both, Show asks to overwrite, and the panes are listed again when done. Quitting with one left warns that it will be stopped.
 - [ ] Ctrl+Z in a pane opens the command palette with the search box focused; typing `cop` selects Copy under File, Up/Down skip the group headers, Enter runs the command and Esc closes it.
 - [ ] Ctrl+T runs a command (e.g. `dir` or `ls`) in the active pane's directory; Ctrl+Enter inserts the entry name. (TUI) The output is shown and Ctrl+O shows it again, and the panes come back afterwards.
 - [ ] The context menu (right-click, Shift+F10, Ctrl+F10) works, and Terminal here (PowerShell and Command prompt here on Windows) opens a terminal in the directory.

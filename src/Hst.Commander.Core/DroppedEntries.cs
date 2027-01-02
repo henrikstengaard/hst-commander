@@ -23,6 +23,9 @@ public sealed class DroppedEntries : IDisposable
     /// <summary>The dropped entries, of all directories.</summary>
     public IReadOnlyList<IEntry> Entries { get; }
 
+    /// <summary>Paths of the directories the entries were dropped from.</summary>
+    public IReadOnlyList<string> SourcePaths => _groups.Select(group => group.Context.CurrentPath).ToList();
+
     /// <summary>Description shown in the copy dialog, e.g. "Copy 'a.txt'" or "Copy 3 entries".</summary>
     public string CopyDescription => NavigationContext.GetCopyDescription(Entries);
 

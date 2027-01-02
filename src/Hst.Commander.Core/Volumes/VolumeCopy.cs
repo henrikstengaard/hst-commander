@@ -115,6 +115,7 @@ public static class VolumeCopy
         {
             foreach (var item in items)
             {
+                await state.WaitWhilePausedAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!destinationDirectories.TryGetValue(GetKey(item.Directory), out var itemDestinationDirectory))
                 {
@@ -537,6 +538,7 @@ public static class VolumeCopy
                 {
                     await destinationStream.WriteAsync(state.Buffer.AsMemory(0, bytesRead), cancellationToken);
                     state.AddBytes(bytesRead);
+                    await state.WaitWhilePausedAsync(cancellationToken);
                 }
             }
         }
@@ -730,6 +732,23 @@ public static class VolumeCopy
         public void Pause() => _stopwatch.Stop();
 
         public void Resume() => _stopwatch.Start();
+
+        /// <summary>
+        /// Waits while the user has paused the file operation, which isn't used for the speed either. Called between
+        /// calls of the volumes, so no lock of a shared image is held.
+        /// </summary>
+        public async Task WaitWhilePausedAsync(CancellationToken cancellationToken)
+        {
+            var wait = FileOperation.WaitWhilePausedAsync(cancellationToken);
+            if (wait.IsCompletedSuccessfully)
+            {
+                return;
+            }
+
+            Pause();
+            await wait;
+            Resume();
+        }
 
         public void Report(bool force)
         {
